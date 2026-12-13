@@ -390,3 +390,315 @@ button.skin-seg-idle[type] {
   border-radius: 1px;
   background: rgba(255, 255, 255, 0.10);
 }
+
+/* ==========================================================================
+   互動地圖搜尋與即時車位／咪錶膠囊標記 (Leaflet Map HUD)
+   ========================================================================== */
+.map-panel-stack {
+  position: relative;
+  z-index: 10;
+  isolation: isolate;
+}
+
+.leaflet-container {
+  background: #0b101b !important;
+  font-family: var(--skin-font-body) !important;
+}
+
+/* 夜視圖模式：只對港府繁體中文底圖做車機夜視濾鏡，保留所有繁中大廈街名且零第三方水印，標記與氣泡顏色完全不受影響 */
+#parkingMapCanvas[data-map-style="dark"] .leaflet-tile-pane {
+  filter: invert(0.92) hue-rotate(185deg) brightness(0.88) contrast(1.08) saturate(0.82);
+}
+
+.leaflet-container img.leaflet-tile,
+.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.map-floating-ctrl {
+  position: absolute;
+  z-index: 900;
+}
+
+.map-floating-btn-dark,
+button.map-floating-btn-dark[type] {
+  background: rgba(11, 17, 30, 0.92) !important;
+  color: #f8fafc !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.28) !important;
+  border-radius: var(--skin-radius-ctrl);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.map-floating-btn-dark:hover {
+  border-color: var(--skin-accent) !important;
+}
+
+.map-center-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 850;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 800;
+  color: #ff6b00;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+
+/* 目的地靶心標記 */
+.hk-dest-icon-wrap,
+.hk-carpark-icon-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.hk-dest-pin {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hk-dest-pin__pulse {
+  position: absolute;
+  inset: 1px;
+  border-radius: 999px;
+  background: rgba(255, 107, 0, 0.32);
+  border: 2px solid #ff6b00;
+  animation: hkMapPulse 1.8s ease-out infinite;
+}
+
+.hk-dest-pin__dot {
+  position: relative;
+  z-index: 2;
+  font-size: 16px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+}
+
+@keyframes hkMapPulse {
+  0% { transform: scale(0.8); opacity: 1; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+
+/* 停車場／路邊咪錶高對比深底霓虹框膠囊標記（兼容日間街道圖與夜間深色圖） */
+.hk-pin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--skin-font-num);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  background: #0b111e;
+  color: #f8fafc;
+  border: 2px solid #64748b;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.62);
+  transform: translate(-50%, -100%);
+  transition: transform 0.14s ease;
+}
+
+.hk-pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  border-width: 5px 4px 0 4px;
+  border-style: solid;
+  border-color: currentColor transparent transparent transparent;
+}
+
+.hk-pin--top {
+  background: #170d04;
+  border-color: #ff7b1c;
+  color: #ffb347;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  box-shadow: 0 0 0 2px rgba(255, 107, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.75);
+}
+.hk-pin--top::after { border-top-color: #ff7b1c; }
+
+.hk-pin--green {
+  background: #061b12;
+  border-color: #10b981;
+  color: #6ee7b7;
+}
+.hk-pin--green::after { border-top-color: #10b981; }
+
+.hk-pin--meter {
+  background: #051b22;
+  border-color: #06b6d4;
+  color: #67e8f9;
+}
+.hk-pin--meter::after { border-top-color: #06b6d4; }
+
+.hk-pin--amber {
+  background: #1f1404;
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+.hk-pin--amber::after { border-top-color: #f59e0b; }
+
+.hk-pin--red {
+  background: #22080d;
+  border-color: #f43f5e;
+  color: #fda4af;
+  opacity: 0.88;
+}
+.hk-pin--red::after { border-top-color: #f43f5e; }
+
+.hk-pin--blue {
+  background: #0b1526;
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+.hk-pin--blue::after { border-top-color: #38bdf8; }
+
+/* 地圖彈出詳情氣泡深色車機化 */
+.hk-leaflet-popup .leaflet-popup-content-wrapper {
+  background: #0e131d;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75);
+  padding: 0;
+}
+
+.hk-leaflet-popup .leaflet-popup-content {
+  margin: 10px 11px;
+  line-height: 1.4;
+}
+
+.hk-leaflet-popup .leaflet-popup-tip {
+  background: #0e131d;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.leaflet-popup-content-wrapper {
+  background: #0e131d;
+  color: #f8fafc;
+  border-radius: 10px;
+}
+
+.leaflet-popup-tip {
+  background: #0e131d;
+}
+
+.hk-map-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.hk-map-popup__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hk-map-popup__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hk-map-popup__crown {
+  background: var(--skin-accent);
+  color: var(--skin-accent-fg);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.hk-map-popup__title {
+  font-weight: 800;
+  font-size: 13px;
+  color: #ffffff;
+}
+
+.hk-map-popup__vac {
+  flex-shrink: 0;
+  font-family: var(--skin-font-num);
+  font-weight: 800;
+  font-size: 12px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.15);
+  color: #7dd3fc;
+}
+.hk-map-popup__vac--green { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.hk-map-popup__vac--amber { background: rgba(245, 158, 11, 0.20); color: #fcd34d; }
+.hk-map-popup__vac--red { background: rgba(244, 63, 94, 0.20); color: #fda4af; }
+
+.hk-map-popup__meta {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.hk-map-popup__fee {
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.hk-map-popup__actions {
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr 0.85fr;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.hk-map-popup__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none !important;
+  cursor: pointer;
+}
+
+.hk-map-popup__btn--primary {
+  background: var(--skin-primary-btn-bg);
+  color: var(--skin-primary-btn-fg) !important;
+}
+
+.hk-map-popup__btn--sec {
+  background: #1e293b;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.hk-map-popup__btn--full {
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* 由地圖氣泡跳至下方車場卡片時嘅高亮提示動畫 */
+@keyframes hkCardFlash {
+  0%, 100% { box-shadow: var(--skin-panel-shadow); }
+  35% { box-shadow: 0 0 0 2.5px var(--skin-accent), 0 0 24px rgba(255, 107, 0, 0.45); }
+}
+
+.card-map-flash {
+  animation: hkCardFlash 1.4s ease;
+}

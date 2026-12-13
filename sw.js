@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v39';
+const CACHE_NAME = 'hk-parking-shell-v40';
 const APP_SHELL = [
   './',
   './index.html',
@@ -22,6 +22,7 @@ const APP_SHELL = [
   './js/aiAdvisor.js',
   './js/meters.js',
   './js/osmCarparks.js',
+  './js/mapView.js',
   './js/api.js',
   './js/app.js'
 ];
@@ -47,6 +48,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname.includes('data.gov.hk') ||
     url.hostname.includes('one.gov.hk') ||
+    url.hostname.includes('geodata.gov.hk') ||
+    url.hostname.includes('unpkg.com') ||
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('openstreetmap.de') ||
     url.hostname.includes('overpass-api.de') ||

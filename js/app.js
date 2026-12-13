@@ -56,6 +56,11 @@ import {
 } from './aiAdvisor.js';
 import { fetchNearbyMeteredClusters } from './meters.js';
 import { discoverNearbyOsmCarparks } from './osmCarparks.js';
+import {
+  initParkingMap,
+  updateParkingMapMarkers,
+  focusParkOnMap
+} from './mapView.js';
 import { ICONS } from './icons.js';
 import {
   SKINS_REGISTRY,
@@ -1158,6 +1163,15 @@ function renderCarparkCards() {
 
   els.resultSummaryText.textContent = `${radiusLabel}內找到 ${countSummary}${modeHint}`;
 
+  // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶即時吉位標記
+  updateParkingMapMarkers({
+    destination: state.destination,
+    radiusKm: state.radiusKm,
+    rankedItems: ranked,
+    sortBy: state.sortBy,
+    customDifficultyMap: state.customDifficultyMap
+  });
+
   if (ranked.length === 0) {
     const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
     els.carparkList.innerHTML = `
@@ -1397,7 +1411,7 @@ function renderCarparkCards() {
              </div>`;
 
       return `
-        <article class="skin-card ${showTopRecommendation ? 'skin-card--top' : ''} p-4 space-y-3">
+        <article id="park-card-${escapeHtml(park.parkId)}" class="skin-card ${showTopRecommendation ? 'skin-card--top' : ''} p-4 space-y-3">
           ${
             showTopRecommendation || park.isDestinationMatch
               ? `<div class="flex items-center justify-between gap-2 flex-wrap">
@@ -1563,10 +1577,15 @@ function renderCarparkCards() {
               ${ICONS.walk}
               <span class="skin-num">${escapeHtml(walkBadgeText)}</span>
             </a>
-            <span class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-400">
+            <button
+              type="button"
+              data-focus-map="${escapeHtml(park.parkId)}"
+              title="喺上方互動地圖定位此車場並展開氣泡"
+              class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-300 hover:border-sky-400/60 hover:text-sky-200 transition"
+            >
               ${ICONS.pin}
-              <span class="skin-num">直線 ${escapeHtml(straightDistText)}</span>
-            </span>
+              <span class="skin-num">直線 ${escapeHtml(straightDistText)} · 地圖</span>
+            </button>
             ${difficultyTag}
             ${hoursTag}
             ${heightTag}
@@ -2114,6 +2133,12 @@ function bindEvents() {
     if (cancelBtn) {
       state.editingFeeParkId = null;
       renderCarparkCards();
+      return;
+    }
+    const focusMapBtn = e.target.closest('[data-focus-map]');
+    if (focusMapBtn) {
+      const parkId = focusMapBtn.getAttribute('data-focus-map');
+      focusParkOnMap(parkId);
     }
   });
 
@@ -2145,6 +2170,44 @@ function registerServiceWorker() {
   }
 }
 
+function handleMapDestinationPick(destPayload, onlyUpdateLabel = false) {
+  if (onlyUpdateLabel) {
+    if (
+      Math.abs(state.destination.lat - Number(destPayload.lat)) < 0.00005 &&
+      Math.abs(state.destination.lon - Number(destPayload.lon)) < 0.00005
+    ) {
+      state.destination = {
+        ...state.destination,
+        label: destPayload.label
+      };
+      saveLastDestination(state.destination);
+      renderActiveDestination();
+      showFeedback(`已於地圖鎖定目的地「${destPayload.label}」，可按「收藏此目的地」保存。`);
+    }
+    return;
+  }
+  els.searchCandidatesBox.classList.add('hidden');
+  setDestination(
+    {
+      label: destPayload.label,
+      lat: destPayload.lat,
+      lon: destPayload.lon,
+      source: 'map'
+    },
+    true
+  );
+}
+
+function scrollToCarparkCard(parkId) {
+  if (!parkId) return;
+  const cardEl = document.getElementById(`park-card-${parkId}`);
+  if (!cardEl) return;
+  cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  cardEl.classList.remove('card-map-flash');
+  void cardEl.offsetWidth;
+  cardEl.classList.add('card-map-flash');
+}
+
 function initApp() {
   applySkinToDocument(state.activeSkinId);
   renderSkinSwitcher();
@@ -2154,6 +2217,12 @@ function initApp() {
   renderEtaControls();
   renderControlTabs();
   renderAiQuickPrompts();
+  initParkingMap({
+    destination: state.destination,
+    radiusKm: state.radiusKm,
+    onSelectDestination: handleMapDestinationPick,
+    onScrollToCard: scrollToCarparkCard
+  });
   bindEvents();
   registerServiceWorker();
   syncParkingData();
