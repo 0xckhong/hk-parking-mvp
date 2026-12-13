@@ -272,9 +272,14 @@ function checkIsDestinationCarpark(park, distKm, coreKeyword, rawDestLabel) {
 }
 
 function evaluateFutureSlotScore(park, prediction, hourSlot) {
-  // 若有足夠歷史樣本，以該時段往績平均剩餘車位與滿座機率計算預測評分
+  // 若有足夠歷史樣本，以該時段往績平均剩餘車位（或路段吉錶數）與滿座機率計算預測評分
   if (prediction && prediction.sampleCount >= 1) {
     if (prediction.fullProbPct >= 80 || prediction.avgVacancy === 0) return -45;
+    if (park.isStreetMeter) {
+      if (prediction.fullProbPct >= 55 || prediction.avgVacancy <= 2) return 10;
+      if (prediction.avgVacancy <= 6) return 26;
+      return 36;
+    }
     if (prediction.fullProbPct >= 50 || prediction.avgVacancy <= 5) return 8;
     if (prediction.avgVacancy <= 15) return 25;
     return 40;

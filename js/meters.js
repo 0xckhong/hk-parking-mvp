@@ -22,12 +22,25 @@ export const HK_STREET_METER_ENDPOINTS = {
     'https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv'
 };
 
-let cachedStaticMeters = null;
-let staticMetersPromise = null;
+let cachedStaticClusters = null;
+let staticClustersPromise = null;
 
 let cachedOccupancyMap = null;
 let cachedOccupancyAtMs = 0;
 const OCCUPANCY_TTL_MS = 60 * 1000;
+
+/**
+ * 與後端 Python `scripts/collect_vacancy.py` 100% 位元級一致之 FNV-1a 32-bit 路段群組 ID
+ */
+export function buildMeterClusterId(district, street, sectionOrSub) {
+  const raw = `${String(district || '').trim()}|${String(street || '').trim()}|${String(sectionOrSub || '').trim()}`;
+  let h = 2166136261;
+  for (const ch of raw) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `meter-${h.toString(16).padStart(8, '0')}`;
+}
 
 const OPERATING_PERIOD_MAP = {
   D: '每日 08:00–24:00（假期 10:00–22:00）',
@@ -227,22 +240,63 @@ function normalizeMeterTimestamp(rawStr) {
   return `2026-01-01 ${String(hh).padStart(2, '0')}:${mm}:00`;
 }
 
-async function ensureStaticMeterSpacesLoaded() {
-  if (cachedStaticMeters) return cachedStaticMeters;
-  if (!staticMetersPromise) {
-    staticMetersPromise = fetchTextWithTimeout(HK_STREET_METER_ENDPOINTS.spaceInfoCsv, 18000)
+function buildStaticMeterClusters(spaces) {
+  const clusterMap = new Map();
+  for (const sp of spaces) {
+    const cid = buildMeterClusterId(sp.district, sp.street, sp.section || sp.subDistrict);
+    let cl = clusterMap.get(cid);
+    if (!cl) {
+      cl = {
+        clusterId: cid,
+        district: sp.district,
+        subDistrict: sp.subDistrict,
+        street: sp.street,
+        section: sp.section,
+        lppMinutes: sp.lppMinutes,
+        operatingCode: sp.operatingCode,
+        timeUnitMins: sp.timeUnitMins,
+        paymentUnitHkd: sp.paymentUnitHkd,
+        latSum: 0,
+        lonSum: 0,
+        spaces: []
+      };
+      clusterMap.set(cid, cl);
+    }
+    cl.latSum += sp.lat;
+    cl.lonSum += sp.lon;
+    cl.spaces.push(sp);
+  }
+
+  const list = [];
+  for (const cl of clusterMap.values()) {
+    const count = cl.spaces.length;
+    list.push({
+      ...cl,
+      totalSpaces: count,
+      centerLat: cl.latSum / count,
+      centerLon: cl.lonSum / count
+    });
+  }
+  return list;
+}
+
+async function ensureStaticMeterClustersLoaded() {
+  if (cachedStaticClusters) return cachedStaticClusters;
+  if (!staticClustersPromise) {
+    staticClustersPromise = fetchTextWithTimeout(HK_STREET_METER_ENDPOINTS.spaceInfoCsv, 18000)
       .then((csv) => {
-        const parsed = parseMeterSpaceInfoCsv(csv);
-        if (parsed.length > 0) {
-          cachedStaticMeters = parsed;
+        const parsedSpaces = parseMeterSpaceInfoCsv(csv);
+        const clusters = buildStaticMeterClusters(parsedSpaces);
+        if (clusters.length > 0) {
+          cachedStaticClusters = clusters;
         }
-        return parsed;
+        return clusters;
       })
       .finally(() => {
-        staticMetersPromise = null;
+        staticClustersPromise = null;
       });
   }
-  return staticMetersPromise;
+  return staticClustersPromise;
 }
 
 async function ensureLiveOccupancyLoaded({ forceRefresh = false } = {}) {
@@ -343,91 +397,67 @@ export async function fetchNearbyMeteredClusters(
 ) {
   if (!enabled) return [];
 
-  const [spaces, occMap] = await Promise.all([
-    ensureStaticMeterSpacesLoaded(),
+  const [staticClusters, occMap] = await Promise.all([
+    ensureStaticMeterClustersLoaded(),
     ensureLiveOccupancyLoaded({ forceRefresh }).catch(() => cachedOccupancyMap || new Map())
   ]);
 
-  if (!Array.isArray(spaces) || spaces.length === 0) return [];
+  if (!Array.isArray(staticClusters) || staticClusters.length === 0) return [];
 
-  // 先用經緯度 Bounding Box 快速初篩，避免對全港 18,000+ 錶位逐一跑三角函數
+  // 先以整段街道群組篩選（保證每組總錶位數與後端全港統計 100% 一致，唔會被半徑圓邊切斷一半錶位）
   const searchRadiusKm = Math.min(Math.max(Number(radiusKm) || 1.0, 0.6), 3.5);
-  const latDelta = searchRadiusKm / 110.5;
-  const lonDelta = searchRadiusKm / 102.0;
+  const latDelta = (searchRadiusKm + 0.25) / 110.5;
+  const lonDelta = (searchRadiusKm + 0.25) / 102.0;
 
-  const groups = new Map();
+  const clusters = [];
 
-  for (const sp of spaces) {
+  for (const grp of staticClusters) {
     if (
-      Math.abs(sp.lat - destLat) > latDelta ||
-      Math.abs(sp.lon - destLon) > lonDelta
+      Math.abs(grp.centerLat - destLat) > latDelta ||
+      Math.abs(grp.centerLon - destLon) > lonDelta
     ) {
       continue;
     }
 
-    const dKm = calculateHaversineKm(destLat, destLon, sp.lat, sp.lon);
-    if (dKm > searchRadiusKm) continue;
+    let activeRadarCount = 0;
+    let vacantCount = 0;
+    let nearestVacant = null;
+    let nearestAny = null;
+    let latestUpdate = null;
 
-    const groupKey = `${sp.district}|${sp.street}|${sp.section || sp.subDistrict}`;
-    let grp = groups.get(groupKey);
-    if (!grp) {
-      grp = {
-        key: groupKey,
-        district: sp.district,
-        subDistrict: sp.subDistrict,
-        street: sp.street,
-        section: sp.section,
-        totalSpaces: 0,
-        activeRadarCount: 0,
-        vacantCount: 0,
-        latSum: 0,
-        lonSum: 0,
-        nearestVacant: null,
-        nearestAny: null,
-        lppMinutes: sp.lppMinutes,
-        operatingCode: sp.operatingCode,
-        timeUnitMins: sp.timeUnitMins,
-        paymentUnitHkd: sp.paymentUnitHkd,
-        latestUpdate: null
-      };
-      groups.set(groupKey, grp);
-    }
+    for (const sp of grp.spaces) {
+      const dKm = calculateHaversineKm(destLat, destLon, sp.lat, sp.lon);
+      if (!nearestAny || dKm < nearestAny.dKm) {
+        nearestAny = { lat: sp.lat, lon: sp.lon, poleId: sp.poleId, dKm };
+      }
 
-    grp.totalSpaces += 1;
-    grp.latSum += sp.lat;
-    grp.lonSum += sp.lon;
-
-    if (!grp.nearestAny || dKm < grp.nearestAny.dKm) {
-      grp.nearestAny = { lat: sp.lat, lon: sp.lon, poleId: sp.poleId, dKm };
-    }
-
-    const occ = occMap.get(sp.spaceId);
-    if (occ && occ.isOperating) {
-      grp.activeRadarCount += 1;
-      if (occ.updatedAt) grp.latestUpdate = occ.updatedAt;
-      if (occ.isVacant) {
-        grp.vacantCount += 1;
-        if (!grp.nearestVacant || dKm < grp.nearestVacant.dKm) {
-          grp.nearestVacant = {
-            lat: sp.lat,
-            lon: sp.lon,
-            poleId: sp.poleId,
-            spaceId: sp.spaceId,
-            dKm
-          };
+      const occ = occMap.get(sp.spaceId);
+      if (occ && occ.isOperating) {
+        activeRadarCount += 1;
+        if (occ.updatedAt) latestUpdate = occ.updatedAt;
+        if (occ.isVacant) {
+          vacantCount += 1;
+          if (!nearestVacant || dKm < nearestVacant.dKm) {
+            nearestVacant = {
+              lat: sp.lat,
+              lon: sp.lon,
+              poleId: sp.poleId,
+              spaceId: sp.spaceId,
+              dKm
+            };
+          }
         }
       }
     }
-  }
 
-  const clusters = [];
-  for (const grp of groups.values()) {
-    // 優先將高德/Google 導航終點鎖定喺該路段「離目的地最近嘅空置咪錶柱」！
-    const targetNav = grp.nearestVacant || grp.nearestAny || {
-      lat: grp.latSum / grp.totalSpaces,
-      lon: grp.lonSum / grp.totalSpaces,
-      poleId: ''
+    const targetNav = nearestVacant || nearestAny || {
+      lat: grp.centerLat,
+      lon: grp.centerLon,
+      poleId: '',
+      dKm: calculateHaversineKm(destLat, destLon, grp.centerLat, grp.centerLon)
     };
+
+    if (targetNav.dKm > searchRadiusKm) continue;
 
     const hourlyEquivalent = Math.round((60 / grp.timeUnitMins) * grp.paymentUnitHkd);
     const maxHoursText = grp.lppMinutes
@@ -444,20 +474,18 @@ export async function fetchNearbyMeteredClusters(
       ? `${grp.street}咪錶（${sectionClean}）`
       : `${grp.street}路邊咪錶${grp.subDistrict ? `（${grp.subDistrict}）` : ''}`;
 
-    const nearestHint = grp.nearestVacant?.poleId
-      ? `｜最近吉錶柱 #${grp.nearestVacant.poleId}`
+    const nearestHint = nearestVacant?.poleId
+      ? `｜最近吉錶柱 #${nearestVacant.poleId}`
       : '';
 
     const vacancyEval = evaluateStreetMeterVacancy(
-      grp.vacantCount,
-      grp.activeRadarCount,
+      vacantCount,
+      activeRadarCount,
       grp.totalSpaces
     );
 
-    const safeIdSlug = grp.key.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '_').slice(0, 40);
-
     clusters.push({
-      parkId: `meter-${safeIdSlug}`,
+      parkId: grp.clusterId,
       isStreetMeter: true,
       name: cardName,
       aliases: [grp.street, grp.section].filter(Boolean),
@@ -470,7 +498,7 @@ export async function fetchNearbyMeteredClusters(
       heightLimit: null,
       isOpenAirHeight: true,
       totalSpaces: grp.totalSpaces,
-      lastUpdate: grp.latestUpdate,
+      lastUpdate: latestUpdate,
       hourlyRateText: `路邊咪錶 $${grp.paymentUnitHkd} / ${grp.timeUnitMins}分鐘（折合 $${hourlyEquivalent}/hr）｜${maxHoursText}`,
       privilegeText: '支援「入錶易 HKeMeter」App 八達通／轉數快／信用卡繳費及遙距續錶；夜間或指定公眾假期收費時段外免費泊車',
       extraDetails: {

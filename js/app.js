@@ -602,14 +602,15 @@ function renderEtaControls() {
 }
 
 async function refreshVisiblePredictions() {
-  if (state.carparks.length === 0) return;
+  const combinedPool = [...state.carparks, ...state.streetMeters];
+  if (combinedPool.length === 0) return;
 
   const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
-  // 只查詢目前目的地 3.5km 內可能用到嘅車場，減少請求體積並加速快取命中
+  // 只查詢目前目的地 3.5km 內可能用到嘅車場及路邊咪錶群組，減少運算並加速快取命中
   const nearbyIds = [
     ...new Set(
       filterAndSortCarparks(
-        state.carparks,
+        combinedPool,
         state.destination.lat,
         state.destination.lon,
         Math.max(state.radiusKm, 3.5),
@@ -679,6 +680,7 @@ async function refreshNearbyStreetMeters({ forceRefresh = false } = {}) {
     state.metersLoading = false;
     updateHeaderSyncSummary();
     renderCarparkCards();
+    refreshVisiblePredictions();
     refreshVisibleWalkingRoutes();
   } catch (err) {
     console.warn('拉取新式路邊咪錶 CSV 略過:', err);
@@ -999,6 +1001,8 @@ function buildPredictionBannerHtml(park) {
       : '往績同日同時段';
 
   const pred = state.predictionsMap.get(park.predictionParkId || park.parkId);
+  const unitWord = park.isStreetMeter ? '個吉錶' : '位';
+  const riskWord = park.isStreetMeter ? '全滿風險' : '滿座風險';
 
   if (pred && pred.sampleCount >= 1) {
     let toneClasses = 'bg-emerald-950/45 border-emerald-500/35 text-emerald-200';
@@ -1015,7 +1019,7 @@ function buildPredictionBannerHtml(park) {
       <div class="skin-subbox ${toneClasses} px-3 py-2 flex items-center justify-between gap-2 text-xs">
         <span class="leading-snug inline-flex items-center gap-1.5 flex-wrap">
           ${ICONS.trend}
-          <span>${escapeHtml(slotContextText)}：平均剩 <strong class="skin-num">${pred.avgVacancy}</strong> 位｜滿座風險 <span class="${riskBadgeClasses}">${pred.fullProbPct}%</span></span>
+          <span>${escapeHtml(slotContextText)}：平均剩 <strong class="skin-num">${pred.avgVacancy}</strong> ${unitWord}｜${riskWord} <span class="${riskBadgeClasses}">${pred.fullProbPct}%</span></span>
         </span>
         <span class="shrink-0 text-[10px] opacity-75 skin-num">${pred.sampleCount} 次紀錄</span>
       </div>
@@ -1524,8 +1528,8 @@ function renderCarparkCards() {
 
           ${difficultyNoteBanner}
 
-          <!-- Phase 2 歷史往績平均剩餘車位與滿座風險提示（路邊咪錶採用每分鐘雷達實時，免顯示車場歷史橫額） -->
-          ${park.isStreetMeter ? '' : buildPredictionBannerHtml(park)}
+          <!-- Phase 2/3 歷史往績平均剩餘車位／路段吉錶與滿座風險提示 -->
+          ${buildPredictionBannerHtml(park)}
 
           <!-- 時租收費與免費泊車優惠 -->
           ${feeAndPrivilegeBlock}

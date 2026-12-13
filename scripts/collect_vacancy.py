@@ -8,6 +8,8 @@
 - 每日凌晨時段自動觸發 cleanup_old_vacancy_snapshots(60) 清理超過 60 日舊紀錄，確保低於 Supabase 500MB 免費上限
 """
 
+import csv
+import io
 import json
 import os
 import sys
@@ -23,10 +25,28 @@ DATA_GOV_VACANCY_URL = (
     "https://api.data.gov.hk/v1/carpark-info-vacancy"
     "?data=vacancy&vehicleTypes=privateCar&lang=zh_TW"
 )
+TD_METER_SPACE_INFO_CSV_URL = (
+    "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
+)
+TD_METER_OCCUPANCY_CSV_URL = (
+    "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
+)
 HKT_TZ = ZoneInfo("Asia/Hong_Kong")
 RETENTION_DAYS = 60
 # 60 日約等於 9 個星期同日同時段樣本；超過 9 次後採用滾動衰減權重，確保反映最近 60 日車況且檔案永不膨脹
 MAX_ROLLING_WEEKS = 9
+
+
+def build_meter_cluster_id(district: str, street: str, section_or_sub: str) -> str:
+    """
+    與前端 js/meters.js `buildMeterClusterId` 100% 位元級一致之 FNV-1a 32-bit 路段群組 ID
+    """
+    raw = f"{(district or '').strip()}|{(street or '').strip()}|{(section_or_sub or '').strip()}"
+    h = 2166136261
+    for ch in raw:
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return f"meter-{h:08x}"
 
 
 def compute_hkt_slot(dt_utc_or_aware: datetime) -> tuple[str, int, int]:
@@ -108,6 +128,175 @@ def fetch_json_with_retry(url: str, retries: int = 3, timeout: int = 20) -> dict
             if attempt < retries:
                 time.sleep(2 * attempt)
     raise RuntimeError(f"拉取政府空位 API 失敗 ({retries} 次重試後): {last_err}")
+
+
+def fetch_text_with_retry(url: str, retries: int = 3, timeout: int = 25) -> str:
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": "hk-parking-mvp-collector/1.0",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_bytes = resp.read()
+                return raw_bytes.decode("utf-8-sig", errors="replace")
+        except Exception as exc:
+            last_err = exc
+            print(f"[Retry {attempt}/{retries}] 拉取 {url} 失敗: {exc}", file=sys.stderr)
+            if attempt < retries:
+                time.sleep(2 * attempt)
+    raise RuntimeError(f"無法拉取 CSV ({url}): {last_err}")
+
+
+def parse_meter_space_index_csv(csv_text: str) -> dict[str, str]:
+    """
+    解析 parkingspaces.csv，建立 ParkingSpaceId -> meter-<fnv32> 路段群組索引（僅保留私家車可用 A / P 錶位）
+    """
+    lines = csv_text.splitlines()
+    header_idx = -1
+    col_map: dict[str, int] = {}
+
+    for idx in range(min(15, len(lines))):
+        low = lines[idx].lower()
+        if "parkingspaceid" in low and "latitude" in low:
+            header_idx = idx
+            header_cols = next(csv.reader([lines[idx]]))
+            for c_i, h_name in enumerate(header_cols):
+                col_map[h_name.lstrip("\ufeff").strip().lower()] = c_i
+            break
+
+    if header_idx == -1:
+        return {}
+
+    idx_space = col_map.get("parkingspaceid")
+    idx_dist = col_map.get("district_tc", col_map.get("district"))
+    idx_sub = col_map.get("subdistrict_tc", col_map.get("subdistrict"))
+    idx_street = col_map.get("street_tc", col_map.get("street"))
+    idx_sec = col_map.get("sectionofstreet_tc", col_map.get("sectionofstreet"))
+    idx_lat = col_map.get("latitude")
+    idx_lon = col_map.get("longitude")
+    idx_veh = col_map.get("vehicletype")
+
+    if idx_space is None or idx_lat is None or idx_lon is None:
+        return {}
+
+    space_to_cluster: dict[str, str] = {}
+    reader = csv.reader(lines[header_idx + 1 :])
+    for cols in reader:
+        if not cols or len(cols) <= max(idx_space, idx_lat, idx_lon):
+            continue
+        space_id = cols[idx_space].strip()
+        if not space_id:
+            continue
+
+        veh = (cols[idx_veh].strip().upper() if idx_veh is not None and idx_veh < len(cols) else "A") or "A"
+        if veh not in ("A", "P"):
+            continue
+
+        try:
+            lat = float(cols[idx_lat])
+            lon = float(cols[idx_lon])
+        except (ValueError, TypeError):
+            continue
+
+        if not (22.13 <= lat <= 22.58 and 113.8 <= lon <= 114.46):
+            continue
+
+        dist = cols[idx_dist].strip() if idx_dist is not None and idx_dist < len(cols) else ""
+        sub = cols[idx_sub].strip() if idx_sub is not None and idx_sub < len(cols) else ""
+        street = (cols[idx_street].strip() if idx_street is not None and idx_street < len(cols) else "") or "路邊咪錶"
+        sec = cols[idx_sec].strip() if idx_sec is not None and idx_sec < len(cols) else ""
+
+        cid = build_meter_cluster_id(dist, street, sec or sub)
+        space_to_cluster[space_id] = cid
+
+    return space_to_cluster
+
+
+def collect_street_meter_cluster_rows(
+    stats_dir: Path | None,
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> list[dict]:
+    """
+    拉取全港新式路邊咪錶毫米波雷達即時佔用 CSV，聚合成 ~1,400 組街道群組之即時吉錶數。
+    靜態錶位索引快取於 stats_dir/meter_index.json，並於每日凌晨自動刷新。
+    """
+    index_file = stats_dir / "meter_index.json" if stats_dir else None
+    space_to_cluster: dict[str, str] = {}
+
+    refresh_static_index = hour_slot in (6, 7)
+    if index_file and index_file.exists() and not refresh_static_index:
+        try:
+            loaded = json.loads(index_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and len(loaded) > 1000:
+                space_to_cluster = loaded
+        except Exception:
+            space_to_cluster = {}
+
+    if not space_to_cluster:
+        space_csv = fetch_text_with_retry(TD_METER_SPACE_INFO_CSV_URL)
+        space_to_cluster = parse_meter_space_index_csv(space_csv)
+        if index_file and space_to_cluster:
+            stats_dir.mkdir(parents=True, exist_ok=True)
+            index_file.write_text(
+                json.dumps(space_to_cluster, ensure_ascii=False, separators=(",", ":")),
+                encoding="utf-8",
+            )
+
+    if not space_to_cluster:
+        return []
+
+    occ_csv = fetch_text_with_retry(TD_METER_OCCUPANCY_CSV_URL)
+    occ_lines = occ_csv.splitlines()
+    start_idx = 0
+    for i in range(min(10, len(occ_lines))):
+        if "parkingspaceid" in occ_lines[i].lower():
+            start_idx = i + 1
+            break
+
+    cluster_active: dict[str, int] = {}
+    cluster_vacant: dict[str, int] = {}
+
+    for line in occ_lines[start_idx:]:
+        if not line:
+            continue
+        parts = line.split(",")
+        if len(parts) < 3:
+            continue
+        sid = parts[0].strip()
+        cid = space_to_cluster.get(sid)
+        if not cid:
+            continue
+
+        m_status = parts[1].strip().upper()
+        occ_status = parts[2].strip().upper()
+        is_normal = m_status == "N" or (m_status not in ("NU", "NA", ""))
+        if not is_normal or occ_status not in ("V", "O"):
+            continue
+
+        cluster_active[cid] = cluster_active.get(cid, 0) + 1
+        if occ_status == "V":
+            cluster_vacant[cid] = cluster_vacant.get(cid, 0) + 1
+
+    meter_rows = []
+    for cid, active_cnt in cluster_active.items():
+        if active_cnt <= 0:
+            continue
+        meter_rows.append(
+            {
+                "park_id": cid,
+                "captured_at": captured_at,
+                "day_of_week": day_of_week,
+                "hour_slot": hour_slot,
+                "vacancy": cluster_vacant.get(cid, 0),
+            }
+        )
+    return meter_rows
 
 
 def supabase_post(supabase_url: str, service_key: str, path: str, body_obj, extra_headers: dict | None = None):
@@ -264,14 +453,33 @@ def run_self_test() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
+        sample_cid = build_meter_cluster_id("深水埗", "海棠路", "高槐路")
+        assert sample_cid.startswith("meter-") and len(sample_cid) == 14
+
+        mock_space_csv = (
+            "ParkingSpaceId,PoleId,District_tc,SubDistrict_tc,Street_tc,SectionOfStreet_tc,Latitude,Longitude,VehicleType\n"
+            "S1,9716,深水埗,又一村,海棠路,高槐路,22.3338,114.1721,A\n"
+            "S2,9716,深水埗,又一村,海棠路,高槐路,22.3339,114.1722,A\n"
+            "S3,9717,深水埗,又一村,海棠路,高槐路,22.3340,114.1723,G\n"
+        )
+        idx_map = parse_meter_space_index_csv(mock_space_csv)
+        assert len(idx_map) == 2 and idx_map["S1"] == sample_cid
+
+        test_rows = rows + [
+            {"park_id": sample_cid, "captured_at": iso_str, "day_of_week": dow, "hour_slot": slot, "vacancy": 1}
+        ]
         for wk in range(12):
-            update_github_rolling_stats(tmp_path, rows, iso_str, dow, slot)
+            update_github_rolling_stats(tmp_path, test_rows, iso_str, dow, slot)
         saved = json.loads((tmp_path / f"stats_day_{dow}.json").read_text(encoding="utf-8"))
         assert saved["slots"][str(slot)]["p_ok_full"][0] == MAX_ROLLING_WEEKS
         assert saved["slots"][str(slot)]["p_ok_full"][2] > 0
         assert round(saved["slots"][str(slot)]["p_ok_25"][1] / MAX_ROLLING_WEEKS) == 25
+        assert saved["slots"][str(slot)][sample_cid][0] == MAX_ROLLING_WEEKS
 
-    print(f"[SELF-TEST OK] HKT={iso_str}, day_of_week={dow}, hour_slot={slot}, valid_rows={len(rows)}")
+    print(
+        f"[SELF-TEST OK] HKT={iso_str}, day_of_week={dow}, hour_slot={slot}, "
+        f"sample_meter_id={sample_cid}"
+    )
     return 0
 
 
@@ -307,33 +515,50 @@ def main() -> int:
     captured_at, day_of_week, hour_slot = compute_hkt_slot(now_hkt)
 
     payload = fetch_json_with_retry(DATA_GOV_VACANCY_URL)
-    rows = extract_valid_rows(payload, captured_at, day_of_week, hour_slot)
+    carpark_rows = extract_valid_rows(payload, captured_at, day_of_week, hour_slot)
+
+    meter_rows: list[dict] = []
+    if has_github_stats or dry_run:
+        try:
+            meter_rows = collect_street_meter_cluster_rows(
+                Path(stats_dir_str) if has_github_stats else None,
+                captured_at,
+                day_of_week,
+                hour_slot,
+            )
+        except Exception as exc:
+            print(f"警告：拉取新式路邊咪錶雷達 CSV 暫時略過 ({exc})", file=sys.stderr)
 
     print(
         f"[{captured_at}] HKT 星期({day_of_week}) 時段格({hour_slot}/47)："
-        f"共擷取 {len(rows)} 個有效實數車場快照。"
+        f"擷取 {len(carpark_rows)} 個車場 + {len(meter_rows)} 組路邊咪錶路段快照。"
     )
 
     if dry_run:
-        print("[DRY-RUN] 首 3 筆樣本：", json.dumps(rows[:3], ensure_ascii=False))
+        print("[DRY-RUN] 車場樣本：", json.dumps(carpark_rows[:2], ensure_ascii=False))
+        print("[DRY-RUN] 咪錶樣本：", json.dumps(meter_rows[:2], ensure_ascii=False))
         return 0
 
-    if has_github_stats and rows:
+    combined_stats_rows = carpark_rows + meter_rows
+    if has_github_stats and combined_stats_rows:
         cnt = update_github_rolling_stats(
-            Path(stats_dir_str), rows, captured_at, day_of_week, hour_slot
+            Path(stats_dir_str), combined_stats_rows, captured_at, day_of_week, hour_slot
         )
-        print(f"[GitHub Rolling Stats] 已更新 stats_day_{day_of_week}.json（時段 {hour_slot}，共 {cnt} 場）。")
+        print(
+            f"[GitHub Rolling Stats] 已更新 stats_day_{day_of_week}.json"
+            f"（時段 {hour_slot}，合共 {cnt} 個車場及咪錶路段）。"
+        )
 
-    if has_supabase and rows:
+    if has_supabase and carpark_rows:
         # 雙軌兼容：如有同時設定 Supabase Secrets，一併批次寫入原始快照
         supabase_post(
             supabase_url,
             service_key,
             "/rest/v1/vacancy_snapshots",
-            rows,
+            carpark_rows,
             extra_headers={"Prefer": "return=minimal"},
         )
-        print(f"成功批次寫入 {len(rows)} 筆紀錄至 Supabase vacancy_snapshots。")
+        print(f"成功批次寫入 {len(carpark_rows)} 筆紀錄至 Supabase vacancy_snapshots。")
 
         if hour_slot in (6, 7) or "--cleanup" in sys.argv:
             deleted = supabase_post(

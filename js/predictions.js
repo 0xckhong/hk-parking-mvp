@@ -190,8 +190,7 @@ export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
           id &&
           !String(id).startsWith('mall-') &&
           !String(id).startsWith('mtr-') &&
-          !String(id).startsWith('osm-') &&
-          !String(id).startsWith('meter-')
+          !String(id).startsWith('osm-')
       )
     )
   ];
@@ -266,6 +265,14 @@ export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
           avgVacancy: Number(row.avg_vacancy ?? 0),
           fullProbPct: Number(row.full_prob_pct ?? 0)
         });
+      }
+    }
+
+    const meterOnlyIds = cleanIds.filter((id) => String(id).startsWith('meter-') && !map.has(id));
+    if (meterOnlyIds.length > 0) {
+      const ghMeters = await fetchGithubRollingPredictions(meterOnlyIds, dayOfWeek, hourSlot);
+      for (const [k, v] of ghMeters.predictionsMap.entries()) {
+        map.set(k, v);
       }
     }
 
