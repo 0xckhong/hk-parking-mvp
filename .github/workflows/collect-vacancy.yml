@@ -3,7 +3,7 @@ name: Collect HK Parking Vacancy Snapshots
 on:
   schedule:
     # 每 30 分鐘自動執行一次（UTC 時間，腳本內部自動轉換為香港時區 HKT UTC+8）
-    - cron: '*/30 * * * *'
+    - cron: '7,37 * * * *'
   # 支援喺 GitHub Actions 頁面或 gh workflow run 一鍵手動觸發
   workflow_dispatch:
     inputs:
