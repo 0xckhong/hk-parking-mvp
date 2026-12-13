@@ -285,6 +285,10 @@ html, body {
   border-radius: var(--skin-radius-ctrl);
 }
 
+button.skin-subbox[type] {
+  background: var(--skin-subbox-bg);
+}
+
 .skin-input {
   background: var(--skin-subbox-bg);
   border: 1px solid var(--skin-panel-border);
@@ -319,8 +323,9 @@ html, body {
   letter-spacing: 0.03em;
 }
 
-/* 按鈕與分段選擇器 */
-.skin-btn-primary {
+/* 按鈕與分段選擇器（顯式提升 button[type] 權重，防止 Tailwind CDN Preflight 洗走背景） */
+.skin-btn-primary,
+button.skin-btn-primary[type] {
   background: var(--skin-primary-btn-bg);
   color: var(--skin-primary-btn-fg);
   border-radius: var(--skin-radius-ctrl);
@@ -335,6 +340,9 @@ html, body {
   color: var(--skin-sec-btn-fg);
   border: 1px solid var(--skin-sec-btn-border);
   border-radius: var(--skin-radius-ctrl);
+}
+button.skin-btn-secondary[type] {
+  background: var(--skin-sec-btn-bg);
 }
 .skin-btn-secondary:hover {
   filter: brightness(1.12);
@@ -352,6 +360,9 @@ html, body {
   color: #cbd5e1;
   border: 1px solid var(--skin-subbox-border);
   border-radius: var(--skin-radius-ctrl);
+}
+button.skin-seg-idle[type] {
+  background: var(--skin-subbox-bg);
 }
 .skin-seg-idle:hover {
   border-color: var(--skin-accent-border);

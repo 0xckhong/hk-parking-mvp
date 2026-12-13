@@ -8,6 +8,8 @@
 - 每日凌晨時段自動觸發 cleanup_old_vacancy_snapshots(60) 清理超過 60 日舊紀錄，確保低於 Supabase 500MB 免費上限
 """
 
+from __future__ import annotations
+
 import csv
 import io
 import json
