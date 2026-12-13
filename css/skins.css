@@ -1,0 +1,381 @@
+/* ==========================================================================
+   香港即時搵位導航 PWA - 多主題車機級視覺引擎 (css/skins.css)
+   --------------------------------------------------------------------------
+   💡 如何自行新增新 Skin：
+   1. 複製下方任一 `[data-skin="xxx"]` 區塊，改名例如 `[data-skin="cyberpunk"]`
+   2. 修改入面嘅 `--skin-*` 變數（背景、卡片圓角、主色、字體、陰影）
+   3. 到 `js/skins.js` 嘅 `SKINS_REGISTRY` 加一行註冊即可！
+   ========================================================================== */
+
+:root,
+[data-skin="cockpit"] {
+  --skin-canvas-bg: #050507;
+  --skin-canvas-pattern: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.014) 0px,
+    rgba(255, 255, 255, 0.014) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+  --skin-header-bg: rgba(8, 8, 11, 0.92);
+  --skin-header-border: rgba(255, 107, 0, 0.24);
+
+  --skin-panel-bg: linear-gradient(180deg, #111217 0%, #0b0c10 100%);
+  --skin-panel-border: rgba(255, 255, 255, 0.09);
+  --skin-panel-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --skin-card-bg: linear-gradient(180deg, #111318 0%, #0a0b0e 100%);
+  --skin-card-border: rgba(255, 255, 255, 0.085);
+  --skin-card-top-bg: linear-gradient(180deg, rgba(255, 107, 0, 0.11) 0%, #0e1015 38%, #090a0d 100%);
+  --skin-card-top-border: rgba(255, 115, 20, 0.65);
+
+  --skin-subbox-bg: rgba(5, 5, 8, 0.78);
+  --skin-subbox-border: rgba(255, 255, 255, 0.075);
+
+  --skin-radius-card: 12px;
+  --skin-radius-ctrl: 8px;
+  --skin-radius-pill: 6px;
+
+  --skin-accent: #ff6b00;
+  --skin-accent-fg: #08080a;
+  --skin-accent-soft: rgba(255, 107, 0, 0.16);
+  --skin-accent-border: rgba(255, 107, 0, 0.48);
+
+  --skin-accent2: #f59e0b;
+  --skin-primary-btn-bg: linear-gradient(135deg, #ff7b1c 0%, #e85500 100%);
+  --skin-primary-btn-fg: #070709;
+  --skin-primary-btn-shadow: 0 6px 18px rgba(255, 107, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+
+  --skin-sec-btn-bg: #16181f;
+  --skin-sec-btn-border: rgba(255, 255, 255, 0.12);
+  --skin-sec-btn-fg: #f1f5f9;
+
+  --skin-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
+  --skin-font-num: 'Chakra Petch', 'JetBrains Mono', monospace;
+  --skin-divider-style: solid;
+}
+
+/* ==========================================================================
+   SKIN 2: 🇭🇰 HK Roadsign & Neon (香港運輸署高架綠路牌 × 車場入口 LED 燈箱)
+   ========================================================================== */
+[data-skin="roadsign"] {
+  --skin-canvas-bg: #070d0a;
+  --skin-canvas-pattern: radial-gradient(circle at 50% 0%, rgba(0, 122, 73, 0.16), transparent 60%);
+  --skin-header-bg: #005232;
+  --skin-header-border: rgba(255, 255, 255, 0.82);
+
+  --skin-panel-bg: #0d1612;
+  --skin-panel-border: rgba(255, 255, 255, 0.18);
+  --skin-panel-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+
+  --skin-card-bg: #0d1512;
+  --skin-card-border: rgba(255, 255, 255, 0.16);
+  --skin-card-top-bg: linear-gradient(180deg, rgba(0, 107, 63, 0.34) 0%, #0d1612 45%);
+  --skin-card-top-border: #facc15;
+
+  --skin-subbox-bg: #060b09;
+  --skin-subbox-border: rgba(255, 255, 255, 0.12);
+
+  --skin-radius-card: 8px;
+  --skin-radius-ctrl: 6px;
+  --skin-radius-pill: 4px;
+
+  --skin-accent: #00d47e;
+  --skin-accent-fg: #03140c;
+  --skin-accent-soft: rgba(0, 212, 126, 0.16);
+  --skin-accent-border: rgba(0, 212, 126, 0.55);
+
+  --skin-accent2: #facc15;
+  --skin-primary-btn-bg: #007a49;
+  --skin-primary-btn-fg: #ffffff;
+  --skin-primary-btn-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.88), 0 6px 16px rgba(0, 0, 0, 0.45);
+
+  --skin-sec-btn-bg: #13201b;
+  --skin-sec-btn-border: rgba(255, 255, 255, 0.26);
+  --skin-sec-btn-fg: #f8fafc;
+
+  --skin-font-body: -apple-system, BlinkMacSystemFont, "PingFang HK", "Noto Sans TC", sans-serif;
+  --skin-font-num: 'Oswald', 'JetBrains Mono', sans-serif;
+  --skin-divider-style: solid;
+}
+
+/* ==========================================================================
+   SKIN 3: 🍎 CarPlay Liquid Glass (新一代空間液態磨砂玻璃)
+   ========================================================================== */
+[data-skin="liquid"] {
+  --skin-canvas-bg: #070b17;
+  --skin-canvas-pattern:
+    radial-gradient(110% 65% at 12% 0%, rgba(56, 189, 248, 0.22), transparent 55%),
+    radial-gradient(95% 60% at 92% 18%, rgba(129, 140, 248, 0.20), transparent 55%),
+    radial-gradient(90% 60% at 50% 100%, rgba(16, 185, 129, 0.12), transparent 60%);
+  --skin-header-bg: rgba(10, 15, 30, 0.62);
+  --skin-header-border: rgba(255, 255, 255, 0.14);
+
+  --skin-panel-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 100%);
+  --skin-panel-border: rgba(255, 255, 255, 0.16);
+  --skin-panel-shadow: 0 20px 42px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+
+  --skin-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.088) 0%, rgba(255, 255, 255, 0.03) 100%);
+  --skin-card-border: rgba(255, 255, 255, 0.14);
+  --skin-card-top-bg: linear-gradient(160deg, rgba(56, 189, 248, 0.18) 0%, rgba(99, 102, 241, 0.08) 50%, rgba(255, 255, 255, 0.04) 100%);
+  --skin-card-top-border: rgba(125, 211, 252, 0.62);
+
+  --skin-subbox-bg: rgba(7, 11, 24, 0.46);
+  --skin-subbox-border: rgba(255, 255, 255, 0.11);
+
+  --skin-radius-card: 26px;
+  --skin-radius-ctrl: 16px;
+  --skin-radius-pill: 999px;
+
+  --skin-accent: #38bdf8;
+  --skin-accent-fg: #041322;
+  --skin-accent-soft: rgba(56, 189, 248, 0.18);
+  --skin-accent-border: rgba(125, 211, 252, 0.45);
+
+  --skin-accent2: #a5b4fc;
+  --skin-primary-btn-bg: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  --skin-primary-btn-fg: #ffffff;
+  --skin-primary-btn-shadow: 0 10px 24px -4px rgba(14, 165, 233, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+
+  --skin-sec-btn-bg: rgba(255, 255, 255, 0.085);
+  --skin-sec-btn-border: rgba(255, 255, 255, 0.18);
+  --skin-sec-btn-fg: #f8fafc;
+
+  --skin-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif;
+  --skin-font-num: 'Plus Jakarta Sans', -apple-system, sans-serif;
+  --skin-divider-style: solid;
+}
+
+/* ==========================================================================
+   SKIN 4: 📟 Dot-Matrix Industrial (Nothing OS / Teenage Engineering 機械點陣)
+   ========================================================================== */
+[data-skin="industrial"] {
+  --skin-canvas-bg: #0d0e10;
+  --skin-canvas-pattern: radial-gradient(rgba(255, 255, 255, 0.13) 1px, transparent 1px);
+  --skin-header-bg: rgba(14, 15, 18, 0.95);
+  --skin-header-border: #2c2f36;
+
+  --skin-panel-bg: #141619;
+  --skin-panel-border: #2e3138;
+  --skin-panel-shadow: 0 3px 0 #050506;
+
+  --skin-card-bg: #14161a;
+  --skin-card-border: #2c2f36;
+  --skin-card-top-bg: #17181c;
+  --skin-card-top-border: #ff3b00;
+
+  --skin-subbox-bg: #0e1013;
+  --skin-subbox-border: #282b32;
+
+  --skin-radius-card: 4px;
+  --skin-radius-ctrl: 3px;
+  --skin-radius-pill: 2px;
+
+  --skin-accent: #ff3b00;
+  --skin-accent-fg: #ffffff;
+  --skin-accent-soft: rgba(255, 59, 0, 0.16);
+  --skin-accent-border: #ff3b00;
+
+  --skin-accent2: #f4f4f0;
+  --skin-primary-btn-bg: #ff3b00;
+  --skin-primary-btn-fg: #ffffff;
+  --skin-primary-btn-shadow: 0 2px 0 #992200;
+
+  --skin-sec-btn-bg: #1d2026;
+  --skin-sec-btn-border: #383c45;
+  --skin-sec-btn-fg: #f4f4f0;
+
+  --skin-font-body: 'JetBrains Mono', -apple-system, "PingFang HK", monospace;
+  --skin-font-num: 'JetBrains Mono', monospace;
+  --skin-divider-style: dashed;
+}
+
+/* ==========================================================================
+   共用結構綁定與專屬皮膚細節強化
+   ========================================================================== */
+html, body {
+  background-color: var(--skin-canvas-bg) !important;
+  background-image: var(--skin-canvas-pattern);
+  font-family: var(--skin-font-body);
+  transition: background-color 0.22s ease;
+}
+
+[data-skin="liquid"] body {
+  background-attachment: fixed;
+}
+
+[data-skin="industrial"] body {
+  background-size: 18px 18px;
+}
+
+.skin-header {
+  background: var(--skin-header-bg);
+  border-bottom: 1.5px solid var(--skin-header-border);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* 香港路牌主題頂部雙白線龍門架細節 */
+[data-skin="roadsign"] .skin-header {
+  box-shadow: inset 0 -3px 0 #003d24, 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+
+.skin-panel {
+  background: var(--skin-panel-bg);
+  border: 1px solid var(--skin-panel-border);
+  border-radius: var(--skin-radius-card);
+  box-shadow: var(--skin-panel-shadow);
+}
+
+[data-skin="liquid"] .skin-panel,
+[data-skin="liquid"] .skin-card {
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+}
+
+/* 目的地路牌橫額：喺 HK Roadsign 主題下直接變成真實香港綠底白粗框路牌 */
+.skin-dest-plaque {
+  border-top: 1px var(--skin-divider-style) var(--skin-panel-border);
+}
+
+[data-skin="roadsign"] .skin-dest-plaque {
+  background: #00663d;
+  border: 2px solid #f8fafc;
+  border-radius: 6px;
+  padding: 8px 11px !important;
+  margin-top: 4px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.skin-card {
+  position: relative;
+  background: var(--skin-card-bg);
+  border: 1px solid var(--skin-card-border);
+  border-radius: var(--skin-radius-card);
+  box-shadow: var(--skin-panel-shadow);
+  overflow: hidden;
+  transition: transform 0.16s ease, border-color 0.2s ease;
+}
+
+.skin-card--top {
+  background: var(--skin-card-top-bg);
+  border: 1.5px solid var(--skin-card-top-border);
+}
+
+/* Cockpit 首選卡頂部激光橙光條 */
+[data-skin="cockpit"] .skin-card--top::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ff6b00, #ffb347, #ff6b00, transparent);
+}
+
+/* Industrial 首選卡左上角機械對位標記 */
+[data-skin="industrial"] .skin-card--top {
+  border-width: 2px;
+  box-shadow: 4px 4px 0 rgba(255, 59, 0, 0.24);
+}
+
+.skin-subbox {
+  background: var(--skin-subbox-bg);
+  border: 1px var(--skin-divider-style) var(--skin-subbox-border);
+  border-radius: var(--skin-radius-ctrl);
+}
+
+.skin-input {
+  background: var(--skin-subbox-bg);
+  border: 1px solid var(--skin-panel-border);
+  border-radius: var(--skin-radius-ctrl);
+}
+.skin-input:focus {
+  border-color: var(--skin-accent);
+  box-shadow: 0 0 0 1px var(--skin-accent);
+  outline: none;
+}
+
+/* 數字字體與香港停車場門口 LED 電子燈箱質感 */
+.skin-num {
+  font-family: var(--skin-font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-skin="roadsign"] .skin-vac-box {
+  background: #030705;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 6px;
+  padding: 5px 9px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9);
+}
+
+[data-skin="roadsign"] .skin-num {
+  letter-spacing: 0.02em;
+  text-shadow: 0 0 12px currentColor;
+}
+
+[data-skin="cockpit"] .skin-num {
+  letter-spacing: 0.03em;
+}
+
+/* 按鈕與分段選擇器 */
+.skin-btn-primary {
+  background: var(--skin-primary-btn-bg);
+  color: var(--skin-primary-btn-fg);
+  border-radius: var(--skin-radius-ctrl);
+  box-shadow: var(--skin-primary-btn-shadow);
+}
+.skin-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.skin-btn-secondary {
+  background: var(--skin-sec-btn-bg);
+  color: var(--skin-sec-btn-fg);
+  border: 1px solid var(--skin-sec-btn-border);
+  border-radius: var(--skin-radius-ctrl);
+}
+.skin-btn-secondary:hover {
+  filter: brightness(1.12);
+}
+
+.skin-seg-active {
+  background: var(--skin-accent) !important;
+  color: var(--skin-accent-fg) !important;
+  border-color: var(--skin-accent) !important;
+  border-radius: var(--skin-radius-ctrl);
+}
+
+.skin-seg-idle {
+  background: var(--skin-subbox-bg);
+  color: #cbd5e1;
+  border: 1px solid var(--skin-subbox-border);
+  border-radius: var(--skin-radius-ctrl);
+}
+.skin-seg-idle:hover {
+  border-color: var(--skin-accent-border);
+}
+
+.skin-chip {
+  border-radius: var(--skin-radius-pill);
+}
+
+.skin-top-pill {
+  background: var(--skin-accent);
+  color: var(--skin-accent-fg);
+  border-radius: var(--skin-radius-pill);
+}
+
+/* 轉數錶 10 格分段式車位刻度 (Segmented Tachometer Bar) */
+.tacho-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  width: 84px;
+  height: 5px;
+}
+.tacho-cell {
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.10);
+}

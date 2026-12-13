@@ -1,0 +1,1903 @@
+import {
+  RADIUS_OPTIONS,
+  DEFAULT_RADIUS_KM,
+  SORT_OPTIONS,
+  WEEKDAY_OPTIONS,
+  HALF_HOUR_OPTIONS,
+  FEATURE_FLAGS
+} from './config.js';
+import {
+  loadFavorites,
+  addFavorite,
+  removeFavorite,
+  restoreDefaultFavorites,
+  loadLastDestination,
+  saveLastDestination,
+  loadCustomFeeNotes,
+  saveCustomFeeNote,
+  loadCustomDifficultyMap,
+  saveCustomDifficulty,
+  saveLocalSupabaseConfig
+} from './storage.js';
+import {
+  filterAndSortCarparks,
+  formatDistanceText,
+  buildAmapUrl,
+  buildGoogleMapsUrl
+} from './scoring.js';
+import {
+  fetchMergedCarparks,
+  searchHongKongLocations
+} from './api.js';
+import {
+  getCurrentHktDayAndSlot,
+  formatDayAndSlotLabel,
+  validateFrontendAnonKey,
+  getActiveSupabaseConfig,
+  clearPredictionCache,
+  fetchSlotPredictions
+} from './predictions.js';
+import {
+  fetchBatchWalkingRoutes,
+  buildGoogleWalkingUrl
+} from './walking.js';
+import {
+  getCachedLiveFeeResult,
+  lookupLiveParkingFee
+} from './liveFeeLookup.js';
+import { requestParkingStrategyAnalysis } from './aiAdvisor.js';
+import { fetchNearbyMeteredClusters } from './meters.js';
+import { discoverNearbyOsmCarparks } from './osmCarparks.js';
+import { ICONS } from './icons.js';
+import {
+  SKINS_REGISTRY,
+  getSkinMeta,
+  loadSavedSkinId,
+  applySkinToDocument,
+  cycleNextSkin
+} from './skins.js';
+
+const initialHkt = getCurrentHktDayAndSlot();
+
+const state = {
+  carparks: [],
+  syncedAt: null,
+  isSyncing: false,
+  activeSkinId: loadSavedSkinId(),
+  skinDrawerOpen: false,
+  destination: loadLastDestination(),
+  favorites: loadFavorites(),
+  customFeeNotes: loadCustomFeeNotes(),
+  customDifficultyMap: loadCustomDifficultyMap(),
+  editingFeeParkId: null,
+  radiusKm: DEFAULT_RADIUS_KM,
+  sortBy: 'smart',
+  searchCandidates: [],
+  // Phase 2: 預計到達時間及歷史預測狀態
+  arrivalMode: 'now', // 'now' | 'scheduled'
+  etaDayOfWeek: initialHkt.dayOfWeek,
+  etaHourSlot: 28, // 預設 14:00 方便一鍵查看日間高峰預測
+  predictionsMap: new Map(),
+  predictionStatus: 'unconfigured',
+  predictionLoading: false,
+  // 卡片內嵌按需即查時租/優惠狀態（免跳出 App）
+  expandedFeeParkIds: new Set(),
+  loadingFeeParkIds: new Set(),
+  // Phase 3: AI 泊車策略面板狀態
+  aiPanelOpen: false,
+  aiLoading: false,
+  aiResult: null
+};
+
+// DOM References
+const els = {
+  syncDot: document.getElementById('syncDot'),
+  syncStatusText: document.getElementById('syncStatusText'),
+  skinToggleBtn: document.getElementById('skinToggleBtn'),
+  skinCurrentLabel: document.getElementById('skinCurrentLabel'),
+  skinHeaderCycleBtn: document.getElementById('skinHeaderCycleBtn'),
+  skinPickerDrawer: document.getElementById('skinPickerDrawer'),
+  skinQuickCycleBtn: document.getElementById('skinQuickCycleBtn'),
+  skinGridContainer: document.getElementById('skinGridContainer'),
+  refreshBtn: document.getElementById('refreshBtn'),
+  refreshIcon: document.getElementById('refreshIcon'),
+  refreshBtnLabel: document.getElementById('refreshBtnLabel'),
+
+  searchForm: document.getElementById('searchForm'),
+  searchInput: document.getElementById('searchInput'),
+  clearSearchBtn: document.getElementById('clearSearchBtn'),
+  searchSubmitBtn: document.getElementById('searchSubmitBtn'),
+  searchCandidatesBox: document.getElementById('searchCandidatesBox'),
+  locationFeedback: document.getElementById('locationFeedback'),
+
+  gpsBtn: document.getElementById('gpsBtn'),
+  gpsBtnText: document.getElementById('gpsBtnText'),
+  openSaveFavBtn: document.getElementById('openSaveFavBtn'),
+  saveFavForm: document.getElementById('saveFavForm'),
+  saveFavCoords: document.getElementById('saveFavCoords'),
+  favAliasInput: document.getElementById('favAliasInput'),
+  cancelSaveFavBtn: document.getElementById('cancelSaveFavBtn'),
+
+  favoritesContainer: document.getElementById('favoritesContainer'),
+  restorePresetsBtn: document.getElementById('restorePresetsBtn'),
+  activeDestName: document.getElementById('activeDestName'),
+  activeDestCoords: document.getElementById('activeDestCoords'),
+
+  etaNowBtn: document.getElementById('etaNowBtn'),
+  etaScheduledBtn: document.getElementById('etaScheduledBtn'),
+  etaPickerPanel: document.getElementById('etaPickerPanel'),
+  etaActiveSlotLabel: document.getElementById('etaActiveSlotLabel'),
+  etaWeekdayTabs: document.getElementById('etaWeekdayTabs'),
+  etaTimeSelect: document.getElementById('etaTimeSelect'),
+  etaQuickSlots: document.getElementById('etaQuickSlots'),
+
+  openSupabaseCfgBtn: document.getElementById('openSupabaseCfgBtn'),
+  supabaseCfgForm: document.getElementById('supabaseCfgForm'),
+  supabaseCfgStatusBadge: document.getElementById('supabaseCfgStatusBadge'),
+  supabaseUrlInput: document.getElementById('supabaseUrlInput'),
+  supabaseAnonKeyInput: document.getElementById('supabaseAnonKeyInput'),
+  supabaseCfgAlert: document.getElementById('supabaseCfgAlert'),
+  clearSupabaseCfgBtn: document.getElementById('clearSupabaseCfgBtn'),
+  closeSupabaseCfgBtn: document.getElementById('closeSupabaseCfgBtn'),
+
+  radiusTabs: document.getElementById('radiusTabs'),
+  sortTabs: document.getElementById('sortTabs'),
+  resultSummaryText: document.getElementById('resultSummaryText'),
+  aiAnalyzeBtn: document.getElementById('aiAnalyzeBtn'),
+  aiAnalyzeBtnText: document.getElementById('aiAnalyzeBtnText'),
+  aiAdvisorPanel: document.getElementById('aiAdvisorPanel'),
+  aiDifficultyBadge: document.getElementById('aiDifficultyBadge'),
+  aiSummaryText: document.getElementById('aiSummaryText'),
+  aiProviderText: document.getElementById('aiProviderText'),
+  closeAiPanelBtn: document.getElementById('closeAiPanelBtn'),
+  refreshAiBtn: document.getElementById('refreshAiBtn'),
+  apiErrorBox: document.getElementById('apiErrorBox'),
+  apiErrorMessage: document.getElementById('apiErrorMessage'),
+  retryApiBtn: document.getElementById('retryApiBtn'),
+  carparkList: document.getElementById('carparkList')
+};
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatTimeHHMMSS(date) {
+  if (!(date instanceof Date)) return '--:--:--';
+  return date.toLocaleTimeString('zh-HK', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+function formatShortUpdate(rawStr) {
+  if (!rawStr) return null;
+  // 資料一線通 lastupdate 格式一般為 "2026-12-13 00:20:05"
+  const parts = String(rawStr).trim().split(' ');
+  if (parts.length >= 2) {
+    return parts[1].slice(0, 5);
+  }
+  return null;
+}
+
+function getBadgeClasses(tone) {
+  switch (tone) {
+    case 'green':
+      return {
+        badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50',
+        number: 'text-emerald-400'
+      };
+    case 'blue':
+      return {
+        badge: 'bg-sky-500/20 text-sky-300 border-sky-500/50',
+        number: 'text-sky-400'
+      };
+    case 'teal':
+      return {
+        badge: 'bg-teal-500/20 text-teal-300 border-teal-500/50',
+        number: 'text-teal-300'
+      };
+    case 'yellow':
+      return {
+        badge: 'bg-amber-500/20 text-amber-300 border-amber-500/50',
+        number: 'text-amber-400'
+      };
+    case 'red':
+      return {
+        badge: 'bg-rose-500/20 text-rose-300 border-rose-500/50',
+        number: 'text-rose-400'
+      };
+    case 'closed':
+      return {
+        badge: 'bg-slate-900 text-slate-500 border-slate-800',
+        number: 'text-slate-500'
+      };
+    case 'gray':
+    case 'neutral':
+    default:
+      return {
+        badge: 'bg-slate-800 text-slate-300 border-slate-700',
+        number: 'text-slate-300'
+      };
+  }
+}
+
+function showFeedback(message, isError = false) {
+  if (!message) {
+    els.locationFeedback.classList.add('hidden');
+    return;
+  }
+  els.locationFeedback.textContent = message;
+  els.locationFeedback.className = `text-xs px-3 py-2 skin-subbox ${
+    isError
+      ? 'border-rose-500/50 text-rose-200'
+      : 'border-emerald-500/40 text-emerald-200'
+  }`;
+  els.locationFeedback.classList.remove('hidden');
+}
+
+function renderSkinSwitcher() {
+  const activeSkin = getSkinMeta(state.activeSkinId);
+  if (els.skinCurrentLabel) {
+    els.skinCurrentLabel.textContent = activeSkin.name;
+  }
+  if (els.skinPickerDrawer) {
+    els.skinPickerDrawer.classList.toggle('hidden', !state.skinDrawerOpen);
+  }
+  if (!els.skinGridContainer) return;
+
+  els.skinGridContainer.innerHTML = SKINS_REGISTRY.map((skin) => {
+    const isActive = skin.id === activeSkin.id;
+    return `
+      <button
+        type="button"
+        data-select-skin="${escapeHtml(skin.id)}"
+        class="text-left p-2.5 transition flex items-start gap-2.5 ${
+          isActive ? 'skin-subbox ring-1' : 'skin-subbox opacity-80 hover:opacity-100'
+        }"
+        style="${
+          isActive
+            ? 'border-color: var(--skin-accent); box-shadow: 0 0 0 1px var(--skin-accent); background: var(--skin-accent-soft);'
+            : ''
+        }"
+      >
+        <span
+          class="w-7 h-7 shrink-0 mt-0.5 flex items-center justify-center rounded-md"
+          style="background: ${escapeHtml(skin.previewBg)}; border: 1.5px solid ${escapeHtml(skin.previewBorder)};"
+        >
+          <span class="w-2.5 h-2.5 rounded-full" style="background: ${escapeHtml(skin.previewAccent)};"></span>
+        </span>
+        <span class="min-w-0 flex-1 block">
+          <span class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-bold tracking-wider text-slate-400 skin-num">${escapeHtml(skin.codeTag || skin.id.toUpperCase())}</span>
+            ${
+              isActive
+                ? `<span class="text-[10px] font-extrabold px-1.5 py-0.2 skin-top-pill skin-num">ON</span>`
+                : ''
+            }
+          </span>
+          <span class="block text-xs font-extrabold text-white truncate mt-0.5">${escapeHtml(skin.name)}</span>
+          <span class="block text-[11px] text-slate-400 truncate">${escapeHtml(skin.subtitle)}</span>
+        </span>
+      </button>
+    `;
+  }).join('');
+}
+
+function selectSkin(skinId) {
+  const skin = applySkinToDocument(skinId);
+  state.activeSkinId = skin.id;
+  renderSkinSwitcher();
+  renderFavorites();
+  renderControlTabs();
+  renderEtaControls();
+  renderCarparkCards();
+}
+
+function setDestination({ label, lat, lon, source = 'manual' }, promptSaveHint = false) {
+  state.destination = {
+    label,
+    lat: Number(lat),
+    lon: Number(lon),
+    source
+  };
+  saveLastDestination(state.destination);
+  renderActiveDestination();
+  renderFavorites();
+  renderCarparkCards();
+  refreshVisiblePredictions();
+  refreshVisibleWalkingRoutes();
+  refreshOsmSupplementalCarparks();
+  if (state.aiPanelOpen) {
+    runAiStrategyAnalysis();
+  }
+
+  if (promptSaveHint) {
+    showFeedback(`已切換至「${label}」，可按「收藏此目的地」自訂別名保存。`);
+  }
+}
+
+function renderActiveDestination() {
+  const { label, lat, lon } = state.destination;
+  els.activeDestName.textContent = label;
+  els.activeDestCoords.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function renderFavorites() {
+  const favs = state.favorites;
+  els.favoritesContainer.innerHTML = '';
+
+  if (favs.length === 0) {
+    els.restorePresetsBtn.classList.remove('hidden');
+    els.favoritesContainer.innerHTML =
+      '<span class="text-xs text-slate-500">尚未收藏常用地點，搜尋或定位後可按「收藏此目的地」。</span>';
+    return;
+  }
+
+  els.restorePresetsBtn.classList.add('hidden');
+
+  favs.forEach((fav, idx) => {
+    const isActive =
+      Math.abs(fav.lat - state.destination.lat) < 0.0002 &&
+      Math.abs(fav.lon - state.destination.lon) < 0.0002 &&
+      fav.alias === state.destination.label;
+
+    const chip = document.createElement('div');
+    chip.className = 'skin-subbox skin-chip inline-flex items-center text-xs font-semibold transition';
+    if (isActive) {
+      chip.style.background = 'var(--skin-accent-soft)';
+      chip.style.borderColor = 'var(--skin-accent-border)';
+      chip.style.color = '#ffffff';
+    }
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'pl-2.5 pr-1.5 py-1.5 text-left truncate max-w-[190px]';
+    selectBtn.textContent = fav.alias;
+    selectBtn.addEventListener('click', () => {
+      showFeedback('');
+      els.searchCandidatesBox.classList.add('hidden');
+      setDestination({
+        label: fav.alias,
+        lat: fav.lat,
+        lon: fav.lon,
+        source: 'favorite'
+      });
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className =
+      'pr-2 pl-1 py-1.5 text-slate-500 hover:text-rose-400 transition';
+    delBtn.setAttribute('aria-label', `刪除收藏 ${fav.alias}`);
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.favorites = removeFavorite(idx);
+      renderFavorites();
+    });
+
+    chip.appendChild(selectBtn);
+    chip.appendChild(delBtn);
+    els.favoritesContainer.appendChild(chip);
+  });
+}
+
+function renderControlTabs() {
+  // Radius buttons
+  els.radiusTabs.innerHTML = '';
+  RADIUS_OPTIONS.forEach((opt) => {
+    const active = state.radiusKm === opt.km;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `min-h-[38px] text-xs border transition skin-num ${
+      active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+    }`;
+    btn.textContent = opt.label;
+    btn.addEventListener('click', () => {
+      state.radiusKm = opt.km;
+      renderControlTabs();
+      renderCarparkCards();
+      refreshVisiblePredictions();
+      refreshVisibleWalkingRoutes();
+    });
+    els.radiusTabs.appendChild(btn);
+  });
+
+  // Sort buttons
+  els.sortTabs.innerHTML = '';
+  SORT_OPTIONS.forEach((opt) => {
+    const active = state.sortBy === opt.id;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `min-h-[38px] text-xs border transition ${
+      active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+    }`;
+    btn.textContent = opt.label;
+    btn.addEventListener('click', () => {
+      state.sortBy = opt.id;
+      renderControlTabs();
+      renderCarparkCards();
+    });
+    els.sortTabs.appendChild(btn);
+  });
+}
+
+function getTargetPredictionDayAndSlot() {
+  if (state.arrivalMode === 'scheduled') {
+    return {
+      dayOfWeek: state.etaDayOfWeek,
+      hourSlot: state.etaHourSlot
+    };
+  }
+  return getCurrentHktDayAndSlot();
+}
+
+function renderEtaControls() {
+  const isNow = state.arrivalMode === 'now';
+
+  els.etaNowBtn.innerHTML = `${ICONS.bolt}<span>而家即時</span>`;
+  els.etaNowBtn.className = `min-h-[38px] px-2 text-xs border transition inline-flex items-center justify-center gap-1.5 ${
+    isNow ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+  }`;
+
+  const schedText = formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot);
+  els.etaScheduledBtn.innerHTML = `${ICONS.calendar}<span class="truncate">${escapeHtml(
+    isNow ? '預計到達時段' : schedText
+  )}</span>`;
+  els.etaScheduledBtn.className = `min-h-[38px] px-2 text-xs border transition inline-flex items-center justify-center gap-1.5 ${
+    !isNow ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+  }`;
+
+  els.etaPickerPanel.classList.toggle('hidden', isNow);
+  els.etaActiveSlotLabel.textContent = schedText;
+
+  // Render weekday 7-grid
+  els.etaWeekdayTabs.innerHTML = '';
+  WEEKDAY_OPTIONS.forEach((wk) => {
+    const active = state.etaDayOfWeek === wk.value;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `min-h-[34px] text-xs border transition ${
+      active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+    }`;
+    btn.textContent = wk.short.replace('周', '');
+    btn.setAttribute('aria-label', wk.label);
+    btn.addEventListener('click', () => {
+      state.etaDayOfWeek = wk.value;
+      renderEtaControls();
+      renderCarparkCards();
+      refreshVisiblePredictions();
+    });
+    els.etaWeekdayTabs.appendChild(btn);
+  });
+
+  // Populate 48 half-hour options once
+  if (els.etaTimeSelect.options.length === 0) {
+    HALF_HOUR_OPTIONS.forEach((opt) => {
+      const optionEl = document.createElement('option');
+      optionEl.value = String(opt.slot);
+      optionEl.textContent = opt.label;
+      els.etaTimeSelect.appendChild(optionEl);
+    });
+  }
+  els.etaTimeSelect.value = String(state.etaHourSlot);
+
+  // Render quick peak time pills (10:00, 12:30, 14:00, 18:30, 20:30)
+  const quickPresets = [
+    { slot: 20, label: '10:00' },
+    { slot: 25, label: '12:30' },
+    { slot: 28, label: '14:00' },
+    { slot: 37, label: '18:30' },
+    { slot: 41, label: '20:30' }
+  ];
+  els.etaQuickSlots.innerHTML = '';
+  quickPresets.forEach((qp) => {
+    const active = state.etaHourSlot === qp.slot;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `shrink-0 px-2.5 min-h-[34px] text-xs border transition skin-num ${
+      active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-semibold'
+    }`;
+    btn.textContent = qp.label;
+    btn.addEventListener('click', () => {
+      state.etaHourSlot = qp.slot;
+      renderEtaControls();
+      renderCarparkCards();
+      refreshVisiblePredictions();
+    });
+    els.etaQuickSlots.appendChild(btn);
+  });
+
+  // Update gear icon badge color based on Supabase connection status
+  const { url, anonKey } = getActiveSupabaseConfig();
+  const configured = Boolean(url && anonKey);
+  els.openSupabaseCfgBtn.className = `shrink-0 min-h-[38px] px-2.5 text-xs transition flex items-center justify-center ${
+    state.predictionStatus === 'security_blocked'
+      ? 'skin-subbox border-rose-500/60 text-rose-300'
+      : configured
+        ? 'skin-subbox border-emerald-500/50 text-emerald-300'
+        : 'skin-seg-idle text-slate-400 hover:text-slate-200'
+  }`;
+  els.supabaseCfgStatusBadge.textContent =
+    state.predictionStatus === 'security_blocked'
+      ? '金鑰安全攔截'
+      : configured
+        ? '已設定唯讀連線'
+        : '未設定（收集中模式）';
+}
+
+async function refreshVisiblePredictions() {
+  if (state.carparks.length === 0) return;
+
+  const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
+  // 只查詢目前目的地 3.5km 內可能用到嘅車場，減少請求體積並加速快取命中
+  const nearbyIds = [
+    ...new Set(
+      filterAndSortCarparks(
+        state.carparks,
+        state.destination.lat,
+        state.destination.lon,
+        Math.max(state.radiusKm, 3.5),
+        'distance',
+        state.destination.label
+      ).map((p) => p.predictionParkId || p.parkId)
+    )
+  ];
+
+  state.predictionLoading = true;
+  const res = await fetchSlotPredictions(nearbyIds, dayOfWeek, hourSlot);
+  state.predictionLoading = false;
+  state.predictionStatus = res.status;
+  state.predictionsMap = res.predictionsMap;
+
+  renderEtaControls();
+  renderCarparkCards();
+}
+
+let walkingReqSeq = 0;
+async function refreshVisibleWalkingRoutes() {
+  if (state.carparks.length === 0) return;
+
+  const seq = ++walkingReqSeq;
+  const { lat, lon, label } = state.destination;
+
+  const nearbyCandidates = filterAndSortCarparks(
+    state.carparks,
+    lat,
+    lon,
+    state.radiusKm,
+    state.sortBy,
+    label,
+    {
+      arrivalMode: state.arrivalMode,
+      hourSlot: getTargetPredictionDayAndSlot().hourSlot,
+      predictionsMap: state.predictionsMap,
+      customDifficultyMap: state.customDifficultyMap
+    }
+  );
+
+  const updated = await fetchBatchWalkingRoutes(lat, lon, nearbyCandidates, 25);
+  if (updated && seq === walkingReqSeq) {
+    renderCarparkCards();
+  }
+}
+
+let osmReqSeq = 0;
+async function refreshOsmSupplementalCarparks() {
+  if (state.carparks.length === 0) return;
+  const seq = ++osmReqSeq;
+  const { lat, lon } = state.destination;
+
+  const extraOsmParks = await discoverNearbyOsmCarparks(lat, lon, state.carparks);
+  if (extraOsmParks.length > 0) {
+    state.carparks = [...state.carparks, ...extraOsmParks];
+    if (state.syncedAt) {
+      els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(state.syncedAt)} · 全港 ${state.carparks.length} 場`;
+    }
+    if (seq === osmReqSeq) {
+      renderCarparkCards();
+      refreshVisibleWalkingRoutes();
+    }
+  }
+}
+
+function buildInlineLiveFeeDrawerHtml(park, feeSearchUrl) {
+  const isExpanded = state.expandedFeeParkIds.has(park.parkId);
+  if (!isExpanded) return '';
+
+  const isLoading = state.loadingFeeParkIds.has(park.parkId);
+  const liveData = getCachedLiveFeeResult(park.parkId);
+  const extra = park.extraDetails || {};
+
+  const officialChips = [];
+  if (extra.nature) officialChips.push(escapeHtml(extra.nature));
+  if (extra.totalSpaces) officialChips.push(`共 ${extra.totalSpaces} 車位`);
+  if (extra.evSpaces) officialChips.push(`EV充電 ${extra.evSpaces} 位`);
+  if (extra.graceMinutes) officialChips.push(`寬限 ${extra.graceMinutes} 分鐘`);
+  if (extra.monthlyRateText) officialChips.push(escapeHtml(extra.monthlyRateText));
+  if (extra.contactNo) officialChips.push(`TEL ${escapeHtml(extra.contactNo)}`);
+
+  const officialSection =
+    officialChips.length > 0 || extra.paymentText
+      ? `<div class="space-y-1.5 pb-2 border-b border-white/10">
+           ${
+             officialChips.length > 0
+               ? `<div class="flex flex-wrap gap-1 text-[11px] text-slate-300">
+                    ${officialChips
+                      .map(
+                        (c) =>
+                          `<span class="skin-chip px-2 py-0.5 skin-subbox skin-num">${c}</span>`
+                      )
+                      .join('')}
+                  </div>`
+               : ''
+           }
+           ${
+             extra.paymentText
+               ? `<div class="text-[11px] text-slate-300"><span class="text-slate-400">付款方式：</span>${escapeHtml(
+                   extra.paymentText
+                 )}</div>`
+               : ''
+           }
+         </div>`
+      : '';
+
+  let webSnippetsSection = '';
+  if (isLoading) {
+    webSnippetsSection = `
+      <div class="py-2 flex items-center gap-2 text-sky-300 animate-pulse">
+        ${ICONS.bolt}
+        <span>正在即時檢索網上最新時租及泊車優惠（免跳出 App）...</span>
+      </div>
+    `;
+  } else if (liveData && Array.isArray(liveData.snippets) && liveData.snippets.length > 0) {
+    webSnippetsSection = `
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-semibold" style="color: var(--skin-accent)">
+          <span>即時網上收費摘要（${escapeHtml(liveData.sourceLabel || '最新')}）</span>
+          <span class="text-slate-500 font-normal skin-num">${escapeHtml(liveData.fetchedAtText || '')}</span>
+        </div>
+        <ul class="space-y-1 text-[11px] text-slate-200 leading-relaxed">
+          ${liveData.snippets
+            .map(
+              (line) =>
+                `<li class="pl-2 border-l-2 break-words" style="border-color: var(--skin-accent)">${escapeHtml(line)}</li>`
+            )
+            .join('')}
+        </ul>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            data-apply-live-fee="${escapeHtml(park.parkId)}"
+            class="skin-btn-secondary px-2.5 py-1 text-[11px] font-semibold"
+          >帶入備註編輯保存</button>
+          <div class="flex items-center gap-2.5 text-[11px]">
+            <button
+              type="button"
+              data-refresh-live-fee="${escapeHtml(park.parkId)}"
+              class="hover:underline font-semibold"
+              style="color: var(--skin-accent)"
+            >重抓 ↻</button>
+            <a
+              href="${escapeHtml(extra.officialWebsite || feeSearchUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-slate-400 hover:text-slate-200"
+            >原頁 ↗</a>
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    webSnippetsSection = `
+      <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
+        <span>暫未檢索到額外網上收費文字摘要，可按右側重新抓取或手動備註。</span>
+        <div class="shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            data-refresh-live-fee="${escapeHtml(park.parkId)}"
+            class="hover:underline font-semibold"
+            style="color: var(--skin-accent)"
+          >重試 ↻</button>
+          <a
+            href="${escapeHtml(extra.officialWebsite || feeSearchUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-slate-400 hover:text-slate-200"
+          >網頁 ↗</a>
+        </div>
+      </div>
+    `;
+  }
+
+  let difficultyReviewsSection = '';
+  if (!isLoading && liveData) {
+    const reviews = Array.isArray(liveData.difficultyReviews)
+      ? liveData.difficultyReviews
+      : [];
+    if (reviews.length > 0) {
+      difficultyReviewsSection = `
+        <div class="space-y-1 pt-1.5 border-t border-white/10">
+          <div class="text-[11px] text-amber-300 font-semibold flex items-center gap-1.5">${ICONS.steer}<span>網上車主闊窄／斜路實測短評</span></div>
+          <ul class="space-y-1 text-[11px] text-slate-200 leading-relaxed">
+            ${reviews
+              .map(
+                (r) =>
+                  `<li class="pl-2 border-l-2 border-amber-500/50 break-words">${escapeHtml(r)}</li>`
+              )
+              .join('')}
+          </ul>
+        </div>
+      `;
+    } else {
+      const hasPresetWarn =
+        park.difficultyEval &&
+        ['hell', 'hard', 'caution'].includes(park.difficultyEval.level);
+      difficultyReviewsSection = `
+        <div class="pt-1.5 border-t border-white/10 text-[11px] text-slate-400 flex items-center gap-1.5">
+          ${ICONS.steer}
+          <span>${
+            hasPresetWarn
+              ? '已載入上方車主社群／物理規格難泊提示，你亦可於下方自訂標記'
+              : '網上車主負評檢索：暫未見「地獄／刮鈴」嚴重投訴紀錄'
+          }</span>
+        </div>
+      `;
+    }
+  }
+
+  const userDiffLevel = state.customDifficultyMap?.[park.parkId]?.level || '';
+  const diffRatingControls = `
+    <div class="pt-1.5 border-t border-white/10 flex items-center justify-between gap-1.5 flex-wrap">
+      <span class="text-[11px] text-slate-400 inline-flex items-center gap-1">${ICONS.steer}<span>自評難泊度：</span></span>
+      <div class="flex items-center gap-1 flex-wrap">
+        ${[
+          { id: 'easy', label: '好泊', dot: 'bg-emerald-400' },
+          { id: 'normal', label: '一般', dot: 'bg-slate-400' },
+          { id: 'hard', label: '偏窄', dot: 'bg-orange-400' },
+          { id: 'hell', label: '地獄', dot: 'bg-rose-500' }
+        ]
+          .map((opt) => {
+            const active = userDiffLevel === opt.id;
+            return `<button
+              type="button"
+              data-rate-diff="${escapeHtml(park.parkId)}"
+              data-diff-level="${active ? 'reset' : opt.id}"
+              class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 text-[11px] transition ${
+                active
+                  ? 'skin-seg-active font-extrabold'
+                  : 'skin-seg-idle'
+              }"
+            ><span class="w-1.5 h-1.5 rounded-full ${opt.dot}"></span><span>${opt.label}</span></button>`;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+
+  return `
+    <div class="mt-2 pt-2 border-t border-white/10 space-y-2">
+      ${officialSection}
+      ${webSnippetsSection}
+      ${difficultyReviewsSection}
+      ${diffRatingControls}
+    </div>
+  `;
+}
+
+async function triggerCardLiveFeeLookup(parkId, { forceRefresh = false } = {}) {
+  const park = state.carparks.find((p) => p.parkId === parkId);
+  if (!park) return;
+
+  if (!forceRefresh && state.expandedFeeParkIds.has(parkId) && !state.loadingFeeParkIds.has(parkId)) {
+    state.expandedFeeParkIds.delete(parkId);
+    renderCarparkCards();
+    return;
+  }
+
+  state.expandedFeeParkIds.add(parkId);
+
+  const cached = !forceRefresh ? getCachedLiveFeeResult(parkId) : null;
+  if (cached) {
+    renderCarparkCards();
+    return;
+  }
+
+  state.loadingFeeParkIds.add(parkId);
+  renderCarparkCards();
+
+  try {
+    await lookupLiveParkingFee(park, { forceRefresh });
+  } finally {
+    state.loadingFeeParkIds.delete(parkId);
+    renderCarparkCards();
+  }
+}
+
+async function runAiStrategyAnalysis() {
+  if (!FEATURE_FLAGS.enableAiAdvisor) return;
+  state.aiPanelOpen = true;
+  state.aiLoading = true;
+  els.aiAdvisorPanel.classList.remove('hidden');
+  els.aiSummaryText.textContent = '正在綜合即時空位、實測步程及時租優惠分析最佳泊車策略...';
+  els.aiDifficultyBadge.textContent = '分析中';
+  els.aiDifficultyBadge.className =
+    'skin-chip px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-slate-300';
+
+  const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
+  const arrivalLabel =
+    state.arrivalMode === 'scheduled'
+      ? `預計 ${formatDayAndSlotLabel(dayOfWeek, hourSlot)}`
+      : '而家即時';
+
+  const ranked = filterAndSortCarparks(
+    state.carparks,
+    state.destination.lat,
+    state.destination.lon,
+    state.radiusKm,
+    state.sortBy,
+    state.destination.label,
+    {
+      arrivalMode: state.arrivalMode,
+      hourSlot,
+      predictionsMap: state.predictionsMap,
+      customDifficultyMap: state.customDifficultyMap
+    }
+  );
+
+  // 同時觸發預留路邊咪錶接口（當 enableStreetMeters=false 時為零開銷空陣列）
+  await fetchNearbyMeteredClusters(
+    state.destination.lat,
+    state.destination.lon,
+    state.radiusKm,
+    { enabled: FEATURE_FLAGS.enableStreetMeters }
+  );
+
+  const res = await requestParkingStrategyAnalysis({
+    destination: state.destination.label,
+    arrivalLabel,
+    rankedCarparks: ranked
+  });
+
+  state.aiLoading = false;
+  state.aiResult = res;
+
+  const badgeTone = getBadgeClasses(res.difficultyTone || 'blue').badge;
+  els.aiDifficultyBadge.textContent = res.difficultyBadge || '策略建議';
+  els.aiDifficultyBadge.className = `skin-chip px-2 py-0.5 border text-[11px] font-bold ${badgeTone}`;
+  els.aiSummaryText.textContent = res.summary;
+  els.aiProviderText.textContent = res.providerLabel || '';
+}
+
+function buildPredictionBannerHtml(park) {
+  const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
+  const slotContextText =
+    state.arrivalMode === 'scheduled'
+      ? `往績（${formatDayAndSlotLabel(dayOfWeek, hourSlot)}）`
+      : '往績同日同時段';
+
+  const pred = state.predictionsMap.get(park.predictionParkId || park.parkId);
+
+  if (pred && pred.sampleCount >= 1) {
+    let toneClasses = 'bg-emerald-950/45 border-emerald-500/35 text-emerald-200';
+    let riskBadgeClasses = 'text-emerald-300 font-extrabold skin-num';
+    if (pred.fullProbPct >= 70) {
+      toneClasses = 'bg-rose-950/50 border-rose-500/40 text-rose-200';
+      riskBadgeClasses = 'text-rose-300 font-extrabold skin-num';
+    } else if (pred.fullProbPct >= 35) {
+      toneClasses = 'bg-amber-950/45 border-amber-500/40 text-amber-200';
+      riskBadgeClasses = 'text-amber-300 font-extrabold skin-num';
+    }
+
+    return `
+      <div class="skin-subbox ${toneClasses} px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span class="leading-snug inline-flex items-center gap-1.5 flex-wrap">
+          ${ICONS.trend}
+          <span>${escapeHtml(slotContextText)}：平均剩 <strong class="skin-num">${pred.avgVacancy}</strong> 位｜滿座風險 <span class="${riskBadgeClasses}">${pred.fullProbPct}%</span></span>
+        </span>
+        <span class="shrink-0 text-[10px] opacity-75 skin-num">${pred.sampleCount} 次紀錄</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="skin-subbox px-3 py-2 flex items-center justify-between gap-2 text-xs text-slate-400">
+      <span class="inline-flex items-center gap-1.5">${ICONS.trend}<span>${escapeHtml(slotContextText)}：歷史數據收集中</span></span>
+      ${
+        state.arrivalMode === 'scheduled'
+          ? `<span class="shrink-0 text-[10px] font-semibold" style="color: var(--skin-accent)">預測模式</span>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderSkeletonCards() {
+  els.carparkList.innerHTML = Array.from({ length: 3 })
+    .map(
+      () => `
+      <div class="skin-card p-4 animate-pulse space-y-3">
+        <div class="flex justify-between gap-3">
+          <div class="space-y-2 flex-1">
+            <div class="h-5 bg-white/10 rounded w-3/4"></div>
+            <div class="h-3.5 bg-white/5 rounded w-1/2"></div>
+          </div>
+          <div class="w-20 h-12 bg-white/10 rounded-lg"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 pt-2">
+          <div class="h-11 bg-white/10 rounded-lg"></div>
+          <div class="h-11 bg-white/10 rounded-lg"></div>
+        </div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderCarparkCards() {
+  if (state.carparks.length === 0 && state.isSyncing) {
+    renderSkeletonCards();
+    return;
+  }
+
+  if (state.carparks.length === 0) {
+    els.resultSummaryText.textContent = '暫無車場資料';
+    els.carparkList.innerHTML = '';
+    return;
+  }
+
+  const activeSkin = getSkinMeta(state.activeSkinId);
+  const { hourSlot } = getTargetPredictionDayAndSlot();
+  const ranked = filterAndSortCarparks(
+    state.carparks,
+    state.destination.lat,
+    state.destination.lon,
+    state.radiusKm,
+    state.sortBy,
+    state.destination.label,
+    {
+      arrivalMode: state.arrivalMode,
+      hourSlot,
+      predictionsMap: state.predictionsMap,
+      customDifficultyMap: state.customDifficultyMap
+    }
+  );
+
+  const radiusLabel =
+    RADIUS_OPTIONS.find((r) => r.km === state.radiusKm)?.label ||
+    `${state.radiusKm}公里`;
+
+  const modeHint =
+    state.arrivalMode === 'scheduled'
+      ? ` · 預計 ${formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot)}`
+      : '';
+  els.resultSummaryText.textContent = `${radiusLabel}內找到 ${ranked.length} 個停車場${modeHint}`;
+
+  if (ranked.length === 0) {
+    const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
+    els.carparkList.innerHTML = `
+      <div class="skin-card p-6 text-center space-y-3">
+        <div class="inline-flex items-center justify-center w-10 h-10 skin-top-pill font-black text-lg skin-num">P</div>
+        <div class="text-base font-bold text-slate-200">附近 ${escapeHtml(radiusLabel)} 內暫無收錄停車場</div>
+        <p class="text-xs text-slate-400">可嘗試擴大搜尋範圍或切換其他目的地。</p>
+        ${
+          nextRadius
+            ? `<button id="expandRadiusBtn" type="button" class="skin-btn-primary mt-2 px-4 py-2.5 text-sm font-extrabold">
+                 擴大至 ${escapeHtml(nextRadius.label)} 搜尋
+               </button>`
+            : ''
+        }
+      </div>
+    `;
+    const expandBtn = document.getElementById('expandRadiusBtn');
+    if (expandBtn && nextRadius) {
+      expandBtn.addEventListener('click', () => {
+        state.radiusKm = nextRadius.km;
+        renderControlTabs();
+        renderCarparkCards();
+      });
+    }
+    return;
+  }
+
+  const html = ranked
+    .map((park, index) => {
+      const { vacancyEval } = park;
+      const styles = getBadgeClasses(vacancyEval.tone);
+      const showTopRecommendation =
+        (state.sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
+        park.isTopPick;
+
+      const amapUrl = buildAmapUrl(park.latitude, park.longitude, park.name);
+      const gmapsUrl = buildGoogleMapsUrl(park.latitude, park.longitude);
+      const walkPreviewUrl = buildGoogleWalkingUrl(
+        park.latitude,
+        park.longitude,
+        state.destination.lat,
+        state.destination.lon
+      );
+      const straightDistText = formatDistanceText(park.distKm);
+      const walkDistText = formatDistanceText(park.walkDistKm);
+      const walkBadgeText = park.isExactWalkRoute
+        ? `步程 ${walkDistText} · 約 ${park.walkMinutes} 分鐘 ↗`
+        : `估算步程 ~${walkDistText} · 約 ${park.walkMinutes} 分鐘 ↗`;
+      const updateHHMM = formatShortUpdate(park.lastUpdate);
+
+      let heightTag = '';
+      if (park.heightLimit) {
+        heightTag = `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-300 skin-num">${ICONS.height}<span>限高 ${park.heightLimit}m</span></span>`;
+      } else if (park.isOpenAirHeight) {
+        heightTag = `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-300">${ICONS.height}<span>無限高</span></span>`;
+      }
+
+      const hoursTag = park.openingHoursText
+        ? `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-300 skin-num">${ICONS.clock}<span>${escapeHtml(
+            park.openingHoursText
+          )}</span></span>`
+        : '';
+
+      const diffEval = park.difficultyEval || {
+        level: 'normal',
+        badgeText: '標準車位',
+        dotColor: 'bg-slate-400',
+        chipClass: 'bg-slate-900 border-slate-700/80 text-slate-300',
+        note: ''
+      };
+      const difficultyTag = `
+        <button
+          type="button"
+          data-lookup-fee="${escapeHtml(park.parkId)}"
+          title="點擊查看車主難泊度短評或自訂標記"
+          class="skin-chip inline-flex items-center gap-1.5 px-2 py-0.5 border ${diffEval.chipClass} transition hover:brightness-110"
+        >
+          <span class="w-1.5 h-1.5 rounded-full shrink-0 ${diffEval.dotColor || 'bg-slate-400'}"></span>
+          <span>${escapeHtml(diffEval.badgeText)}</span>
+        </button>
+      `;
+
+      const difficultyNoteBanner = diffEval.note
+        ? `<div class="skin-subbox px-3 py-1.5 text-xs flex items-start gap-1.5 ${
+            diffEval.level === 'hell'
+              ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+              : diffEval.level === 'hard'
+                ? 'bg-orange-950/50 border-orange-500/40 text-orange-200'
+                : diffEval.level === 'caution'
+                  ? 'bg-amber-950/40 border-amber-500/35 text-amber-200'
+                  : 'bg-emerald-950/35 border-emerald-500/30 text-emerald-200/90'
+          }">
+             <span class="mt-0.5 shrink-0">${ICONS.steer}</span>
+             <span>${escapeHtml(diffEval.note)}</span>
+           </div>`
+        : '';
+
+      const feeSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(
+        `${park.name} 時租 泊車優惠`
+      )}`;
+
+      const customNote = state.customFeeNotes[park.parkId] || null;
+      const liveCachedForCap = getCachedLiveFeeResult(park.parkId);
+      const effectiveTotalSpaces =
+        customNote?.totalSpaces ||
+        park.totalSpaces ||
+        park.extraDetails?.totalSpaces ||
+        liveCachedForCap?.detectedTotalSpaces ||
+        null;
+
+      const effectiveHourly =
+        customNote?.hourlyRateText || park.hourlyRateText || '';
+      const effectivePrivilege =
+        customNote?.privilegeText || park.privilegeText || '';
+      const isEditingFee = state.editingFeeParkId === park.parkId;
+
+      const feeEditorForm = isEditingFee
+        ? `<form data-fee-form="${escapeHtml(
+            park.parkId
+          )}" class="mt-2 pt-2 border-t border-white/10 space-y-2">
+             <div class="flex gap-2">
+               <input
+                 type="text"
+                 name="hourlyInput"
+                 value="${escapeHtml(effectiveHourly)}"
+                 placeholder="自訂時租備註（如：平日 $20/hr｜夜泊 $90）"
+                 class="skin-input flex-1 min-h-[38px] px-2.5 text-slate-100 text-xs"
+               />
+               <input
+                 type="number"
+                 name="totalSpacesInput"
+                 min="1"
+                 max="9999"
+                 value="${effectiveTotalSpaces ? escapeHtml(effectiveTotalSpaces) : ''}"
+                 placeholder="總車位(如200)"
+                 class="skin-input skin-num w-28 min-h-[38px] px-2.5 text-slate-100 text-xs"
+               />
+             </div>
+             <input
+               type="text"
+               name="privilegeInput"
+               value="${escapeHtml(effectivePrivilege)}"
+               placeholder="自訂泊車優惠備註（如：滿 $200 免 2 小時）"
+               class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs"
+             />
+             <div class="flex items-center justify-end gap-2">
+               <button type="button" data-cancel-fee="${escapeHtml(
+                 park.parkId
+               )}" class="skin-btn-secondary px-2.5 py-1.5 text-xs">取消</button>
+               <button type="submit" class="skin-btn-primary px-3 py-1.5 font-extrabold text-xs">儲存備註</button>
+             </div>
+           </form>`
+        : '';
+
+      const isFeeExpanded = state.expandedFeeParkIds.has(park.parkId);
+      const inlineLiveDrawer = buildInlineLiveFeeDrawerHtml(park, feeSearchUrl);
+
+      const feeAndPrivilegeBlock =
+        effectiveHourly || effectivePrivilege
+          ? `<div class="skin-subbox px-3 py-2.5 space-y-1.5 text-xs">
+               <div class="flex items-start justify-between gap-2">
+                 <div class="text-slate-200 leading-relaxed flex items-start gap-1.5 min-w-0">
+                   <span class="mt-0.5 text-amber-400 shrink-0">${ICONS.fee}</span>
+                   <span><strong class="text-amber-300">時租：</strong>${escapeHtml(
+                     effectiveHourly || '未標示標準時租'
+                   )}${
+                     customNote
+                       ? ' <span class="text-[10px] text-amber-400/80">(自訂)</span>'
+                       : ''
+                   }</span>
+                 </div>
+                 <div class="shrink-0 flex items-center gap-2">
+                   <button
+                     type="button"
+                     data-edit-fee="${escapeHtml(park.parkId)}"
+                     class="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-amber-300"
+                   >${ICONS.edit}<span>備註</span></button>
+                   <button
+                     type="button"
+                     data-lookup-fee="${escapeHtml(park.parkId)}"
+                     class="inline-flex items-center gap-1 text-[11px] font-bold hover:brightness-110"
+                     style="color: var(--skin-accent)"
+                   >${isFeeExpanded ? '收起 ▲' : `${ICONS.bolt}<span>即查詳情</span>`}</button>
+                 </div>
+               </div>
+               ${
+                 effectivePrivilege
+                   ? `<div class="text-slate-300 leading-relaxed border-t border-white/10 pt-1.5 flex items-start gap-1.5">
+                        <span class="mt-0.5 text-emerald-400 shrink-0">${ICONS.gift}</span>
+                        <span><strong class="text-emerald-300">優惠：</strong>${escapeHtml(
+                          effectivePrivilege
+                        )}</span>
+                      </div>`
+                   : ''
+               }
+               ${inlineLiveDrawer}
+               ${feeEditorForm}
+             </div>`
+          : `<div class="skin-subbox px-3 py-2 text-xs">
+               <div class="flex items-center justify-between gap-2">
+                 <span class="text-slate-400 inline-flex items-center gap-1.5">${ICONS.fee}<span>按需即查時租、優惠及車場詳情</span></span>
+                 <div class="shrink-0 flex items-center gap-2">
+                   <button
+                     type="button"
+                     data-edit-fee="${escapeHtml(park.parkId)}"
+                     class="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-amber-300 font-medium"
+                   >${ICONS.edit}<span>備註</span></button>
+                   <button
+                     type="button"
+                     data-lookup-fee="${escapeHtml(park.parkId)}"
+                     class="skin-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 font-bold transition"
+                     style="border-color: var(--skin-accent-border); color: var(--skin-accent)"
+                   >${isFeeExpanded ? '收起 ▲' : `${ICONS.bolt}<span>即查時租/優惠</span>`}</button>
+                 </div>
+               </div>
+               ${inlineLiveDrawer}
+               ${feeEditorForm}
+             </div>`;
+
+      return `
+        <article class="skin-card ${showTopRecommendation ? 'skin-card--top' : ''} p-4 space-y-3">
+          ${
+            showTopRecommendation || park.isDestinationMatch
+              ? `<div class="flex items-center justify-between gap-2 flex-wrap">
+                   <div class="flex items-center gap-1.5 flex-wrap">
+                     ${
+                       showTopRecommendation
+                         ? `<span class="skin-top-pill inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-extrabold tracking-wide">
+                              ${
+                                activeSkin.id === 'industrial'
+                                  ? '<span class="skin-num">01 //</span><span>首選推薦</span>'
+                                  : `${ICONS.crown}<span>首選推薦</span>`
+                              }
+                            </span>`
+                         : ''
+                     }
+                     ${
+                       park.isDestinationMatch
+                         ? `<span class="skin-chip inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-400/15 border border-amber-400/50 text-amber-300 text-xs font-bold">
+                              ${ICONS.target}<span>目的地本場</span>
+                            </span>`
+                         : ''
+                     }
+                   </div>
+                   <span class="text-[11px] font-semibold" style="color: var(--skin-accent)">${
+                     park.isDestinationMatch
+                       ? '直達目的地車場'
+                       : '綜合評分最高 · 車位與步程最平衡'
+                   }</span>
+                 </div>`
+              : ''
+          }
+
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${
+                  park.district
+                    ? `<span class="skin-chip skin-subbox px-1.5 py-0.5 text-slate-300 text-[11px] font-semibold">${escapeHtml(park.district)}</span>`
+                    : ''
+                }
+                ${
+                  park.isMtrParkAndRide
+                    ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-rose-500/15 border border-rose-400/50 text-rose-200 text-[11px] font-bold">${ICONS.train}<span>泊車轉乘${park.mtrStation ? ` · ${escapeHtml(park.mtrStation)}` : ''}</span></span>`
+                    : park.mtrStation
+                      ? `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-1.5 py-0.5 text-sky-300 text-[11px] font-semibold">${ICONS.train}<span>${escapeHtml(park.mtrStation)}</span></span>`
+                      : ''
+                }
+                <h2 class="text-base font-extrabold text-white leading-snug break-words">${escapeHtml(park.name)}</h2>
+              </div>
+              ${
+                park.displayAddress
+                  ? `<p class="text-xs text-slate-400 leading-relaxed line-clamp-2">${escapeHtml(park.displayAddress)}</p>`
+                  : ''
+              }
+            </div>
+
+            <!-- 右側即時車位 / 總車位儀錶讀數（如 50/200 位） -->
+            <div class="shrink-0 text-right flex flex-col items-end skin-vac-box">
+              ${(() => {
+                const isNumericCount =
+                  vacancyEval.tone !== 'closed' &&
+                  vacancyEval.vacancyType === 'A' &&
+                  typeof vacancyEval.rawVacancy === 'number' &&
+                  vacancyEval.rawVacancy >= 0;
+                const hasValidRatio =
+                  isNumericCount &&
+                  effectiveTotalSpaces &&
+                  effectiveTotalSpaces >= vacancyEval.rawVacancy;
+
+                if (hasValidRatio) {
+                  const pct = Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      Math.round((vacancyEval.rawVacancy / effectiveTotalSpaces) * 100)
+                    )
+                  );
+                  const barColor =
+                    vacancyEval.tone === 'green'
+                      ? 'bg-emerald-400'
+                      : vacancyEval.tone === 'blue'
+                        ? 'bg-sky-400'
+                        : vacancyEval.tone === 'yellow'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-500';
+
+                  let gaugeHtml = '';
+                  if (activeSkin.gaugeStyle === 'segments') {
+                    const filledCells =
+                      vacancyEval.rawVacancy === 0
+                        ? 0
+                        : Math.max(1, Math.min(10, Math.round(pct / 10)));
+                    const cells = Array.from({ length: 10 }, (_, idx) => {
+                      const lit = idx < filledCells;
+                      return `<span class="tacho-cell ${lit ? barColor : ''}"></span>`;
+                    }).join('');
+                    gaugeHtml = `<div class="tacho-grid mt-1.5" aria-hidden="true">${cells}</div>`;
+                  } else {
+                    gaugeHtml = `
+                      <div class="w-20 h-1.5 rounded-full bg-white/10 overflow-hidden mt-1.5">
+                        <div class="h-full rounded-full ${barColor}" style="width: ${pct}%"></div>
+                      </div>
+                    `;
+                  }
+
+                  return `
+                    <div class="flex items-baseline gap-0.5 skin-num">
+                      <span class="text-2xl font-black tracking-tight leading-none ${styles.number}">${escapeHtml(
+                        vacancyEval.mainValue
+                      )}</span>
+                      <span class="text-sm font-bold text-slate-400">/${effectiveTotalSpaces}</span>
+                      <span class="text-[11px] font-semibold text-slate-400 ml-0.5">位</span>
+                    </div>
+                    ${gaugeHtml}
+                  `;
+                }
+
+                const fallbackUnit =
+                  !isNumericCount && effectiveTotalSpaces
+                    ? `共 ${effectiveTotalSpaces} 位`
+                    : vacancyEval.unitText;
+
+                return `
+                  <div class="flex items-baseline gap-1 skin-num">
+                    <span class="text-2xl font-black tracking-tight leading-none ${styles.number}">${escapeHtml(
+                      vacancyEval.mainValue
+                    )}</span>
+                    ${
+                      fallbackUnit
+                        ? `<span class="text-xs font-semibold text-slate-400">${escapeHtml(
+                            fallbackUnit
+                          )}</span>`
+                        : ''
+                    }
+                  </div>
+                `;
+              })()}
+              <span class="skin-chip mt-1.5 inline-block px-2 py-0.5 border text-[11px] font-bold ${styles.badge}">
+                ${escapeHtml(
+                  park.sharedVacancyNote
+                    ? `${park.sharedVacancyNote} · ${vacancyEval.label}`
+                    : vacancyEval.label
+                )}
+              </span>
+            </div>
+          </div>
+
+          <!-- 步行路線距離與時間、直線距離、難泊度、開放時間、限高資訊列 -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <a
+              href="${escapeHtml(walkPreviewUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="點擊於 Google Maps 預覽步行路線"
+              class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 ${
+                park.isExactWalkRoute
+                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200 hover:border-emerald-400'
+                  : 'skin-subbox text-slate-200 hover:border-slate-500'
+              } border font-semibold transition"
+            >
+              ${ICONS.walk}
+              <span class="skin-num">${escapeHtml(walkBadgeText)}</span>
+            </a>
+            <span class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-400">
+              ${ICONS.pin}
+              <span class="skin-num">直線 ${escapeHtml(straightDistText)}</span>
+            </span>
+            ${difficultyTag}
+            ${hoursTag}
+            ${heightTag}
+            ${
+              updateHHMM
+                ? `<span class="ml-auto text-[11px] text-slate-500 skin-num">更新 ${escapeHtml(updateHHMM)}</span>`
+                : ''
+            }
+          </div>
+
+          ${difficultyNoteBanner}
+
+          <!-- Phase 2 歷史往績平均剩餘車位與滿座風險提示 -->
+          ${buildPredictionBannerHtml(park)}
+
+          <!-- 時租收費與免費泊車優惠 -->
+          ${feeAndPrivilegeBlock}
+
+          <!-- 雙地圖並排一鍵導航按鈕 -->
+          <div class="grid grid-cols-2 gap-2.5 pt-0.5">
+            <a
+              href="${escapeHtml(amapUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="skin-btn-primary min-h-[46px] px-3 font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition"
+            >
+              ${ICONS.navArrow}
+              <span>高德車道導航</span>
+            </a>
+
+            <a
+              href="${escapeHtml(gmapsUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="skin-btn-secondary min-h-[46px] px-3 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition"
+            >
+              ${ICONS.mapPin}
+              <span>Google Maps</span>
+            </a>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  els.carparkList.innerHTML = html;
+}
+
+async function syncParkingData({ forceRefreshInfo = false } = {}) {
+  if (state.isSyncing) return;
+  state.isSyncing = true;
+
+  els.apiErrorBox.classList.add('hidden');
+  els.refreshBtn.disabled = true;
+  els.refreshIcon.classList.add('animate-spin');
+  els.refreshBtnLabel.textContent = '同步中';
+  els.syncDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+  els.syncStatusText.textContent = '正在拉取資料一線通即時空位...';
+
+  if (state.carparks.length === 0) {
+    renderSkeletonCards();
+  }
+
+  try {
+    const { carparks, syncedAt } = await fetchMergedCarparks({ forceRefreshInfo });
+    state.carparks = carparks;
+    state.syncedAt = syncedAt;
+
+    els.syncDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+    els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(syncedAt)} · 全港 ${carparks.length} 場`;
+    if (forceRefreshInfo) {
+      clearPredictionCache();
+    }
+    renderCarparkCards();
+    refreshVisiblePredictions();
+    refreshVisibleWalkingRoutes();
+    refreshOsmSupplementalCarparks();
+  } catch (err) {
+    console.error('拉取政府停車場 API 失敗:', err);
+    els.syncDot.className = 'inline-block w-2 h-2 rounded-full bg-rose-500';
+    els.syncStatusText.textContent = '同步失敗，請檢查網絡後重試';
+    els.apiErrorMessage.textContent = `連線錯誤（${err?.message || '未知錯誤'}）。請確認網絡暢通並點擊重試。`;
+    els.apiErrorBox.classList.remove('hidden');
+    if (state.carparks.length === 0) {
+      els.carparkList.innerHTML = '';
+      els.resultSummaryText.textContent = '無法載入停車場資料';
+    }
+  } finally {
+    state.isSyncing = false;
+    els.refreshBtn.disabled = false;
+    els.refreshIcon.classList.remove('animate-spin');
+    els.refreshBtnLabel.textContent = '刷新';
+  }
+}
+
+function renderSearchCandidates(candidates) {
+  state.searchCandidates = candidates;
+  if (!candidates || candidates.length === 0) {
+    els.searchCandidatesBox.classList.add('hidden');
+    els.searchCandidatesBox.innerHTML = '';
+    return;
+  }
+
+  els.searchCandidatesBox.innerHTML = `
+    <div class="px-3 py-1.5 bg-slate-900/90 text-[11px] text-emerald-300 font-semibold">
+      找到多個相符香港地點，請點選確認：
+    </div>
+  `;
+
+  candidates.forEach((cand) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className =
+      'w-full px-3.5 py-2.5 text-left hover:bg-slate-900 active:bg-slate-800 transition block';
+    btn.innerHTML = `
+      <div class="text-sm font-bold text-slate-100">${escapeHtml(cand.name)}</div>
+      <div class="text-xs text-slate-400 truncate mt-0.5">${escapeHtml(cand.displayName)}</div>
+    `;
+    btn.addEventListener('click', () => {
+      els.searchCandidatesBox.classList.add('hidden');
+      setDestination(
+        {
+          label: cand.name,
+          lat: cand.lat,
+          lon: cand.lon,
+          source: 'search'
+        },
+        true
+      );
+    });
+    els.searchCandidatesBox.appendChild(btn);
+  });
+
+  els.searchCandidatesBox.classList.remove('hidden');
+}
+
+async function handlePlaceSearch(e) {
+  e.preventDefault();
+  const query = els.searchInput.value.trim();
+  if (!query) return;
+
+  els.searchSubmitBtn.disabled = true;
+  els.searchSubmitBtn.textContent = '搜尋中';
+  els.searchCandidatesBox.classList.add('hidden');
+  showFeedback('');
+
+  try {
+    const results = await searchHongKongLocations(query);
+    if (results.length === 0) {
+      showFeedback(
+        `找不到「${query}」，建議改用街道/商場全名搜尋，成功後可按「收藏此目的地」儲存簡稱。`,
+        true
+      );
+      return;
+    }
+
+    if (results.length === 1) {
+      const only = results[0];
+      setDestination(
+        {
+          label: only.name || query,
+          lat: only.lat,
+          lon: only.lon,
+          source: 'search'
+        },
+        true
+      );
+    } else {
+      renderSearchCandidates(results);
+    }
+  } catch (err) {
+    console.error('Nominatim 地點搜尋失敗:', err);
+    showFeedback('地點搜尋暫時無法連線，請稍後再試或使用常用快捷鍵。', true);
+  } finally {
+    els.searchSubmitBtn.disabled = false;
+    els.searchSubmitBtn.textContent = '搜尋';
+  }
+}
+
+function handleGpsLocate() {
+  if (!navigator.geolocation) {
+    showFeedback('此瀏覽器不支援 GPS 定位功能。', true);
+    return;
+  }
+
+  els.gpsBtn.disabled = true;
+  els.gpsBtnText.textContent = '正在高精準定位...';
+  els.searchCandidatesBox.classList.add('hidden');
+  showFeedback('');
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      els.gpsBtn.disabled = false;
+      els.gpsBtnText.textContent = '現時 GPS 位置';
+      const { latitude, longitude, accuracy } = pos.coords;
+      const accMeters = accuracy ? `（誤差約 ${Math.round(accuracy)}m）` : '';
+      setDestination({
+        label: '我現時位置',
+        lat: latitude,
+        lon: longitude,
+        source: 'gps'
+      });
+      showFeedback(`已鎖定現時 GPS 位置${accMeters}，如需保存可按「收藏此目的地」。`);
+    },
+    (err) => {
+      els.gpsBtn.disabled = false;
+      els.gpsBtnText.textContent = '現時 GPS 位置';
+      const reason =
+        err.code === 1
+          ? '請允許瀏覽器存取位置權限'
+          : err.code === 3
+            ? 'GPS 定位逾時，請移至接收較佳位置再試'
+            : '無法取得目前 GPS 位置';
+      showFeedback(`定位失敗：${reason}。`, true);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 15000
+    }
+  );
+}
+
+function bindEvents() {
+  // 一鍵換 Skin：打開 4 款視覺主題面板 + 一鍵秒轉下一款
+  if (els.skinToggleBtn) {
+    els.skinToggleBtn.addEventListener('click', () => {
+      state.skinDrawerOpen = !state.skinDrawerOpen;
+      renderSkinSwitcher();
+    });
+  }
+
+  if (els.skinHeaderCycleBtn) {
+    els.skinHeaderCycleBtn.addEventListener('click', () => {
+      selectSkin(cycleNextSkin(state.activeSkinId));
+    });
+  }
+
+  if (els.skinQuickCycleBtn) {
+    els.skinQuickCycleBtn.addEventListener('click', () => {
+      selectSkin(cycleNextSkin(state.activeSkinId));
+    });
+  }
+
+  if (els.skinGridContainer) {
+    els.skinGridContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-select-skin]');
+      if (!btn) return;
+      const targetId = btn.getAttribute('data-select-skin');
+      if (targetId) {
+        selectSkin(targetId);
+      }
+    });
+  }
+
+  els.refreshBtn.addEventListener('click', () =>
+    syncParkingData({ forceRefreshInfo: true })
+  );
+  els.retryApiBtn.addEventListener('click', () =>
+    syncParkingData({ forceRefreshInfo: true })
+  );
+
+  els.searchForm.addEventListener('submit', handlePlaceSearch);
+
+  els.searchInput.addEventListener('input', () => {
+    const hasText = els.searchInput.value.trim().length > 0;
+    els.clearSearchBtn.classList.toggle('hidden', !hasText);
+  });
+
+  els.clearSearchBtn.addEventListener('click', () => {
+    els.searchInput.value = '';
+    els.clearSearchBtn.classList.add('hidden');
+    els.searchCandidatesBox.classList.add('hidden');
+    els.searchInput.focus();
+  });
+
+  els.gpsBtn.addEventListener('click', handleGpsLocate);
+
+  // 收藏目的地表單開關與提交
+  els.openSaveFavBtn.addEventListener('click', () => {
+    const isHidden = els.saveFavForm.classList.contains('hidden');
+    if (isHidden) {
+      els.favAliasInput.value =
+        state.destination.label === '我現時位置' ? '' : state.destination.label;
+      els.saveFavCoords.textContent = `${state.destination.lat.toFixed(4)}, ${state.destination.lon.toFixed(4)}`;
+      els.saveFavForm.classList.remove('hidden');
+      els.favAliasInput.focus();
+      els.favAliasInput.select();
+    } else {
+      els.saveFavForm.classList.add('hidden');
+    }
+  });
+
+  els.cancelSaveFavBtn.addEventListener('click', () => {
+    els.saveFavForm.classList.add('hidden');
+  });
+
+  els.saveFavForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const alias = els.favAliasInput.value.trim();
+    if (!alias) {
+      els.favAliasInput.focus();
+      return;
+    }
+    state.favorites = addFavorite({
+      alias,
+      lat: state.destination.lat,
+      lon: state.destination.lon
+    });
+    state.destination.label = alias;
+    saveLastDestination(state.destination);
+    els.saveFavForm.classList.add('hidden');
+    renderActiveDestination();
+    renderFavorites();
+    showFeedback(`已將「${alias}」加入常用目的地快捷鍵！`);
+  });
+
+  els.restorePresetsBtn.addEventListener('click', () => {
+    state.favorites = restoreDefaultFavorites();
+    renderFavorites();
+    showFeedback('已還原預設常用目的地快捷鍵。');
+  });
+
+  // Phase 2: 預計到達時間切換與選擇器事件
+  els.etaNowBtn.addEventListener('click', () => {
+    if (state.arrivalMode === 'now') return;
+    state.arrivalMode = 'now';
+    renderEtaControls();
+    renderCarparkCards();
+    refreshVisiblePredictions();
+    refreshVisibleWalkingRoutes();
+    refreshOsmSupplementalCarparks();
+  });
+
+  els.etaScheduledBtn.addEventListener('click', () => {
+    if (state.arrivalMode !== 'scheduled') {
+      state.arrivalMode = 'scheduled';
+      renderEtaControls();
+      renderCarparkCards();
+      refreshVisiblePredictions();
+    } else {
+      els.etaPickerPanel.classList.toggle('hidden');
+    }
+  });
+
+  els.etaTimeSelect.addEventListener('change', () => {
+    state.etaHourSlot = Number(els.etaTimeSelect.value);
+    renderEtaControls();
+    renderCarparkCards();
+    refreshVisiblePredictions();
+    refreshVisibleWalkingRoutes();
+    refreshOsmSupplementalCarparks();
+  });
+
+  // Supabase 唯讀預測庫設定抽屜事件
+  els.openSupabaseCfgBtn.addEventListener('click', () => {
+    const isHidden = els.supabaseCfgForm.classList.contains('hidden');
+    if (isHidden) {
+      const cfg = getActiveSupabaseConfig();
+      els.supabaseUrlInput.value = cfg.url;
+      els.supabaseAnonKeyInput.value = cfg.anonKey;
+      els.supabaseCfgAlert.classList.add('hidden');
+      els.supabaseCfgForm.classList.remove('hidden');
+    } else {
+      els.supabaseCfgForm.classList.add('hidden');
+    }
+  });
+
+  els.closeSupabaseCfgBtn.addEventListener('click', () => {
+    els.supabaseCfgForm.classList.add('hidden');
+  });
+
+  els.clearSupabaseCfgBtn.addEventListener('click', () => {
+    saveLocalSupabaseConfig({ url: '', anonKey: '' });
+    clearPredictionCache();
+    els.supabaseUrlInput.value = '';
+    els.supabaseAnonKeyInput.value = '';
+    state.predictionsMap = new Map();
+    state.predictionStatus = 'unconfigured';
+    els.supabaseCfgForm.classList.add('hidden');
+    renderEtaControls();
+    renderCarparkCards();
+  });
+
+  els.supabaseCfgForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = els.supabaseUrlInput.value.trim();
+    const anonKey = els.supabaseAnonKeyInput.value.trim();
+
+    if (anonKey) {
+      const check = validateFrontendAnonKey(anonKey);
+      if (!check.valid && check.isForbiddenSecret) {
+        els.supabaseCfgAlert.textContent = check.reason;
+        els.supabaseCfgAlert.className =
+          'px-2.5 py-1.5 rounded-lg text-[11px] bg-rose-950/70 border border-rose-500/60 text-rose-200 font-semibold';
+        els.supabaseCfgAlert.classList.remove('hidden');
+        return;
+      }
+    }
+
+    saveLocalSupabaseConfig({ url, anonKey });
+    clearPredictionCache();
+    els.supabaseCfgForm.classList.add('hidden');
+    await refreshVisiblePredictions();
+  });
+
+  // Phase 3: AI 綜合泊車難度與策略分析按鈕事件
+  els.aiAnalyzeBtn.addEventListener('click', () => {
+    if (state.aiPanelOpen) {
+      state.aiPanelOpen = false;
+      els.aiAdvisorPanel.classList.add('hidden');
+    } else {
+      runAiStrategyAnalysis();
+    }
+  });
+
+  els.closeAiPanelBtn.addEventListener('click', () => {
+    state.aiPanelOpen = false;
+    els.aiAdvisorPanel.classList.add('hidden');
+  });
+
+  els.refreshAiBtn.addEventListener('click', () => {
+    runAiStrategyAnalysis();
+  });
+
+  // 車場卡片內嵌「⚡ 即查時租/優惠」與「✏️ 自訂時租/優惠備註」事件代理
+  els.carparkList.addEventListener('click', (e) => {
+    const rateDiffBtn = e.target.closest('[data-rate-diff]');
+    if (rateDiffBtn) {
+      const parkId = rateDiffBtn.getAttribute('data-rate-diff');
+      const level = rateDiffBtn.getAttribute('data-diff-level');
+      state.customDifficultyMap = saveCustomDifficulty(parkId, level);
+      renderCarparkCards();
+      if (state.aiPanelOpen) {
+        runAiStrategyAnalysis();
+      }
+      return;
+    }
+
+    const lookupBtn = e.target.closest('[data-lookup-fee]');
+    if (lookupBtn) {
+      const parkId = lookupBtn.getAttribute('data-lookup-fee');
+      triggerCardLiveFeeLookup(parkId);
+      return;
+    }
+
+    const refreshLiveBtn = e.target.closest('[data-refresh-live-fee]');
+    if (refreshLiveBtn) {
+      const parkId = refreshLiveBtn.getAttribute('data-refresh-live-fee');
+      triggerCardLiveFeeLookup(parkId, { forceRefresh: true });
+      return;
+    }
+
+    const applyLiveBtn = e.target.closest('[data-apply-live-fee]');
+    if (applyLiveBtn) {
+      const parkId = applyLiveBtn.getAttribute('data-apply-live-fee');
+      const liveData = getCachedLiveFeeResult(parkId);
+      if (liveData) {
+        const park = state.carparks.find((p) => p.parkId === parkId);
+        const existingNote = state.customFeeNotes[parkId];
+        state.customFeeNotes = saveCustomFeeNote(parkId, {
+          hourlyRateText:
+            liveData.suggestedHourly ||
+            existingNote?.hourlyRateText ||
+            park?.hourlyRateText ||
+            liveData.snippets?.[0]?.slice(0, 48) ||
+            '',
+          privilegeText:
+            liveData.suggestedPrivilege ||
+            existingNote?.privilegeText ||
+            park?.privilegeText ||
+            ''
+        });
+      }
+      state.editingFeeParkId = parkId;
+      renderCarparkCards();
+      return;
+    }
+
+    const editBtn = e.target.closest('[data-edit-fee]');
+    if (editBtn) {
+      const parkId = editBtn.getAttribute('data-edit-fee');
+      state.editingFeeParkId = state.editingFeeParkId === parkId ? null : parkId;
+      renderCarparkCards();
+      return;
+    }
+    const cancelBtn = e.target.closest('[data-cancel-fee]');
+    if (cancelBtn) {
+      state.editingFeeParkId = null;
+      renderCarparkCards();
+    }
+  });
+
+  els.carparkList.addEventListener('submit', (e) => {
+    const feeForm = e.target.closest('[data-fee-form]');
+    if (!feeForm) return;
+    e.preventDefault();
+    const parkId = feeForm.getAttribute('data-fee-form');
+    const hourlyVal = feeForm.elements.hourlyInput?.value || '';
+    const privVal = feeForm.elements.privilegeInput?.value || '';
+    const spacesVal = feeForm.elements.totalSpacesInput?.value || '';
+    state.customFeeNotes = saveCustomFeeNote(parkId, {
+      hourlyRateText: hourlyVal,
+      privilegeText: privVal,
+      totalSpaces: spacesVal
+    });
+    state.editingFeeParkId = null;
+    renderCarparkCards();
+  });
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((err) => {
+        console.warn('Service Worker 註冊略過:', err);
+      });
+    });
+  }
+}
+
+function initApp() {
+  applySkinToDocument(state.activeSkinId);
+  renderSkinSwitcher();
+  renderActiveDestination();
+  renderFavorites();
+  renderEtaControls();
+  renderControlTabs();
+  bindEvents();
+  registerServiceWorker();
+  syncParkingData();
+}
+
+initApp();

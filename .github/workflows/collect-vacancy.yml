@@ -1,0 +1,47 @@
+name: Collect HK Parking Vacancy Snapshots
+
+on:
+  schedule:
+    # 每 30 分鐘自動執行一次（UTC 時間，腳本內部自動轉換為香港時區 HKT UTC+8）
+    - cron: '*/30 * * * *'
+  # 支援喺 GitHub Actions 頁面一鍵手動測試觸發 (Run workflow)
+  workflow_dispatch:
+    inputs:
+      force_cleanup:
+        description: '同時執行超過 60 日舊數據清理'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+# 最小權限原則：僅需唯讀檢出程式碼
+permissions:
+  contents: read
+
+# 避免排程延遲時重疊執行
+concurrency:
+  group: collect-hk-parking-vacancy
+  cancel-in-progress: false
+
+jobs:
+  collect-and-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch data.gov.hk vacancy & batch insert into Supabase
+        env:
+          # 嚴格透過 GitHub Secrets 注入後端寫入金鑰，絕不寫入前端程式碼
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ inputs.force_cleanup }}" = "true" ]; then
+            python3 scripts/collect_vacancy.py --cleanup
+          else
+            python3 scripts/collect_vacancy.py
+          fi

@@ -1,0 +1,300 @@
+/**
+ * 香港停車場「難泊指數 & 地獄場避伏」資料庫與物理推算引擎 (js/difficultyData.js)
+ *
+ * 四層評估優先級：
+ * 1. 車主自用本機標記（localStorage: easy / normal / hard / hell）
+ * 2. 香港車主社群（連登 LIHKG / Parkbin 泊邊好 / 車主群組）公認地獄場、考牌場及闊落好泊場名單
+ * 3. 政府 API 物理規格自動推算（限高 <=1.85m / 1.9m、露天平面場 off-street、單幢迷你場 <=35 位、升降機位 car-lift）
+ * 4. 卡片按需即場抓取網上車主闊窄/刮鈴實測短評（配合 liveFeeLookup.js）
+ */
+
+export const DIFFICULTY_LEVEL_META = {
+  easy: {
+    level: 'easy',
+    badgeText: '闊落好泊',
+    dotColor: 'bg-emerald-400',
+    scoreDelta: 4,
+    chipClass: 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+  },
+  normal: {
+    level: 'normal',
+    badgeText: '標準車位',
+    dotColor: 'bg-slate-400',
+    scoreDelta: 0,
+    chipClass: 'bg-slate-900/90 border-slate-700/80 text-slate-300'
+  },
+  caution: {
+    level: 'caution',
+    badgeText: '留意闊窄',
+    dotColor: 'bg-amber-400',
+    scoreDelta: -3,
+    chipClass: 'bg-amber-950/50 border-amber-500/40 text-amber-200'
+  },
+  hard: {
+    level: 'hard',
+    badgeText: '偏窄考牌',
+    dotColor: 'bg-orange-400',
+    scoreDelta: -10,
+    chipClass: 'bg-orange-950/60 border-orange-500/50 text-orange-300 font-semibold'
+  },
+  hell: {
+    level: 'hell',
+    badgeText: '地獄級難泊',
+    dotColor: 'bg-rose-500',
+    scoreDelta: -28,
+    chipClass: 'bg-rose-950/80 border-rose-500/70 text-rose-300 font-bold'
+  }
+};
+
+/**
+ * 香港車主公認「地獄場 / 考牌窄場 / 新手友善闊場」精選清單
+ */
+export const CURATED_CARPARK_DIFFICULTY = [
+  // === 💀 地獄級（5星難泊・大車/新手高危） ===
+  {
+    keywords: ['伊利停車場', '伊利大廈'],
+    level: 'hell',
+    note: '公認九龍地獄王：90度直角極窄入口、燈光暗、梅花樁柱極密，出入需扭多手軚'
+  },
+  {
+    keywords: ['均益大廈'],
+    level: 'hell',
+    note: '港島著名地獄場：入門口即轉180度急窄彎，柱位奇特極窄，極易擦牆刮鈴'
+  },
+  {
+    keywords: ['擺花街', '中環擺花街'],
+    level: 'hell',
+    note: '極斜窄坡落斜零緩衝90度轉彎入閘，雙向車道僅夠單車過，長闊車高危'
+  },
+  {
+    keywords: ['美居中心'],
+    level: 'hell',
+    note: '80年代細車規格：車道極窄兼梅花樁柱多，SUV/七人車轉彎及開門極困難'
+  },
+  {
+    keywords: ['秀茂坪商場', '秀茂坪邨'],
+    level: 'hell',
+    note: '上落斜道極窄且連環急彎，落斜壓迫感強，大車步步驚心'
+  },
+  {
+    keywords: ['禮頓中心'],
+    level: 'hell',
+    note: '經典極窄螺旋斜路，彎位貼牆零容錯，闊身車極易刮花呔鈴'
+  },
+  {
+    keywords: ['總統商業大廈', '信和中心'],
+    level: 'hell',
+    note: '舊式商廈極窄通道／車升降機規格，大型車輛極難扭位'
+  },
+
+  // === ⚠️ 偏窄考牌級（4星難泊・需收鏡慢駛） ===
+  {
+    keywords: ['皇室堡'],
+    level: 'hard',
+    note: '出入口斜路頗急，場內樓底較矮(1.9m)，SUV開尾箱小心頂天花喉管'
+  },
+  {
+    keywords: ['合和中心'],
+    level: 'hard',
+    note: '著名長螺旋「氹氹轉」斜路直上多層，考驗彎心控制與定油'
+  },
+  {
+    keywords: ['伊利沙伯大廈', '愛群商業中心'],
+    level: 'hard',
+    note: '轉彎位偏窄，牆身與柱角多刮痕，過彎切忌太貼內側以防刮鈴'
+  },
+  {
+    keywords: ['得寶花園'],
+    level: 'hard',
+    note: '場內光線偏暗，出口前微斜急左轉位靠右易刮底、靠左易擦牆'
+  },
+  {
+    keywords: ['大埔超級城'],
+    level: 'hard',
+    note: '多層螺旋彎心偏窄，假日需連上多層並留意對頭車會車'
+  },
+  {
+    keywords: ['粉嶺中心'],
+    level: 'hard',
+    note: '舊式轉彎位偏窄，彎角石壆容易刮鈴，建議慢駛多攞位'
+  },
+  {
+    keywords: ['富嘉花園'],
+    level: 'hard',
+    note: '每層轉彎均為45度狹窄急彎，長身車或需褪後多扭一手軚'
+  },
+  {
+    keywords: ['始創中心'],
+    level: 'hard',
+    note: '限高1.9m舊式地庫場，上落斜彎道偏窄，七人車及闊車宜慢駛'
+  },
+  {
+    keywords: ['西九龍中心'],
+    level: 'hard',
+    note: '舊式商場多層通道與彎位較緊湊，且假日欽州街入口常大排長龍倒塞，大車入位需多扭幾手軚'
+  },
+  {
+    keywords: ['希慎廣場', '利園'],
+    level: 'hard',
+    note: '限高1.9m，銅鑼灣鬧市出入口多行人及窄彎，高身車留意樓底'
+  },
+  {
+    keywords: ['海運大廈', '海港城海運'],
+    level: 'caution',
+    note: '室內段限高1.9m柱位較密（末端露天段則開揚好泊），高身七人車留意限高'
+  },
+  {
+    keywords: ['新城市廣場'],
+    level: 'caution',
+    note: '限高1.9m，假日車流極多，部分期數螺旋斜道較急需留神'
+  },
+
+  // === 🟢 闊落好泊級（1–2星易泊・新手/大車友善） ===
+  {
+    keywords: ['圓方', 'ELEMENTS'],
+    level: 'easy',
+    note: '新式大型商場規格：雙線車道極闊落、車位寬敞明亮，新手及大車首選'
+  },
+  {
+    keywords: ['AIRSIDE'],
+    level: 'easy',
+    note: '全新旗艦商場車場，限高2.1m，車道與車位極之闊落好泊'
+  },
+  {
+    keywords: ['MegaBox', '企業廣場五期'],
+    level: 'easy',
+    note: '車位與車道寬敞好泊（上高層需行螺旋斜道但闊度充足）'
+  },
+  {
+    keywords: ['又一城'],
+    level: 'easy',
+    note: '三層地庫動線清晰工整、車位闊度充足，相當易泊'
+  },
+  {
+    keywords: ['長沙灣政府合署'],
+    level: 'easy',
+    note: '無限高平面／開揚政府場，無窄斜路壓迫感，新手大車均易泊'
+  },
+  {
+    keywords: ['西九龍站', '戲曲中心', '藝術公園'],
+    level: 'easy',
+    note: '西九新落成大型基建車場，車道極闊、指示清晰、車位寬敞'
+  },
+  {
+    keywords: ['圍方', 'PopCorn', 'YOHO MALL', '形點', '如心廣場'],
+    level: 'easy',
+    note: '現代大型商場車場規劃，樓底及車道闊度充裕，泊位友善'
+  },
+  {
+    keywords: ['朗豪坊'],
+    level: 'normal',
+    note: '限高2.3m樓底充裕、場內標準；惟上海街入口繁忙多車需留意行人'
+  }
+];
+
+/**
+ * 綜合評估單一停車場嘅難泊等級、標籤與伏位提示
+ */
+export function evaluateCarparkDifficulty(park, customDiffMap = {}) {
+  if (!park) {
+    return {
+      ...DIFFICULTY_LEVEL_META.normal,
+      note: '',
+      source: 'default'
+    };
+  }
+
+  // 1. 優先採用用戶本機自用實測評級
+  const userSaved = customDiffMap?.[park.parkId];
+  if (userSaved && DIFFICULTY_LEVEL_META[userSaved.level]) {
+    const meta = DIFFICULTY_LEVEL_META[userSaved.level];
+    return {
+      ...meta,
+      badgeText: `自評 · ${meta.badgeText}`,
+      note: userSaved.note || '',
+      source: 'user'
+    };
+  }
+
+  // 2. 配對香港車主社群公認名單
+  const targetName = `${park.name || ''} ${(park.aliases || []).join(' ')}`.toLowerCase();
+  for (const item of CURATED_CARPARK_DIFFICULTY) {
+    if (item.keywords.some((kw) => targetName.includes(kw.toLowerCase()))) {
+      const meta = DIFFICULTY_LEVEL_META[item.level] || DIFFICULTY_LEVEL_META.normal;
+      return {
+        ...meta,
+        note: item.note,
+        source: 'curated'
+      };
+    }
+  }
+
+  // 3. 根據政府 API 物理規格自動推算（限高、露天平面、車升降機、車場規模）
+  const h = park.heightLimit;
+  const totalSpaces = park.extraDetails?.totalSpaces || null;
+  const hasCarLift = Boolean(park.extraDetails?.hasCarLift);
+  const isOpenAirSurface =
+    Boolean(park.isOpenAirHeight) ||
+    park.extraDetails?.carparkType === 'surface' ||
+    park.extraDetails?.carparkType === 'open-air';
+
+  if (hasCarLift) {
+    return {
+      ...DIFFICULTY_LEVEL_META.hard,
+      badgeText: '需入車Lift',
+      note: '政府資料顯示設有汽車升降機（Car Lift），闊車／長車需特別留意尺寸限制',
+      source: 'physical'
+    };
+  }
+
+  if (h && h > 0 && h <= 1.85) {
+    return {
+      ...DIFFICULTY_LEVEL_META.hard,
+      badgeText: `極矮 ${h}m 窄場`,
+      note: `限高僅 ${h}m，多屬早期舊式地庫規格，柱密彎窄，高身七人車／SUV 切勿勉強駛入`,
+      source: 'physical'
+    };
+  }
+
+  if (h && h > 1.85 && h <= 1.95) {
+    return {
+      ...DIFFICULTY_LEVEL_META.caution,
+      badgeText: '樓底偏矮留意彎位',
+      note: `限高 ${h}m，建議留意斜道轉彎闊度及開尾門高度`,
+      source: 'physical'
+    };
+  }
+
+  if (isOpenAirSurface) {
+    return {
+      ...DIFFICULTY_LEVEL_META.easy,
+      badgeText: '露天/開揚易泊',
+      note: '',
+      source: 'physical'
+    };
+  }
+
+  if (totalSpaces && totalSpaces > 0 && totalSpaces <= 35) {
+    return {
+      ...DIFFICULTY_LEVEL_META.caution,
+      badgeText: '單幢細場留意闊窄',
+      note: `全場僅約 ${totalSpaces} 個私家車位，單幢車場通道或轉彎位通常較緊湊`,
+      source: 'physical'
+    };
+  }
+
+  if (h && h >= 2.25 && (!totalSpaces || totalSpaces >= 100)) {
+    return {
+      ...DIFFICULTY_LEVEL_META.easy,
+      badgeText: '高樓底大場好泊',
+      note: '',
+      source: 'physical'
+    };
+  }
+
+  return {
+    ...DIFFICULTY_LEVEL_META.normal,
+    note: '',
+    source: 'default'
+  };
+}
