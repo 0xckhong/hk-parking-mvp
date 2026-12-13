@@ -671,6 +671,68 @@ export const CURATED_HK_MALL_CARPARKS = [
     heightLimit: 2.1,
     hourlyRateText: 'P3 $22/hr｜P2 $24/hr｜P1 $26/hr（P1不設免泊）',
     privilegeText: 'P2/P3 適用：一至五單一滿 $200 免 2 小時 / $400 免 3 小時；六日滿 $400 免 3 小時（CLUB CG 會員額外 +1 小時）'
+  },
+
+  // === 香港國際機場 / 航天城 ===
+  {
+    parkId: 'mall-hkia-p4',
+    name: '香港國際機場四號停車場（P4）',
+    mtrStation: '機場站',
+    aliases: ['機場四號停車場', '香港國際機場', '香港機場', '機場', '一號客運大樓', 'HKIA', 'Airport', 'Car Park 4', 'P4'],
+    excludeGovKeywords: ['一號', '三號', '的士', '輕型貨車', '港珠澳'],
+    district: '離島區',
+    displayAddress: '新界大嶼山香港國際機場暢達路11號地下至五樓（直連一號客運大樓）',
+    latitude: 22.317513,
+    longitude: 113.934498,
+    heightLimit: 2.0,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '時租 $32/hr｜日泊 $256/日｜首3天長泊 $470',
+    privilegeText: '首 30 分鐘免費泊車（每輛車每 24 小時 1 次，適合接送機）；直連一號客運大樓，外遊長泊建議提前於機場官網預約'
+  },
+  {
+    parkId: 'mall-hkia-p1',
+    name: '香港國際機場一號停車場（P1 時租）',
+    mtrStation: '機場站',
+    aliases: ['機場一號停車場', '香港國際機場', '香港機場', '機場', '一號客運大樓', 'HKIA', 'Airport', 'Car Park 1', 'P1'],
+    excludeGovKeywords: ['三號', '四號', '的士', '輕型貨車', '港珠澳'],
+    district: '離島區',
+    displayAddress: '新界大嶼山香港國際機場暢順路（鄰近一號客運大樓・純短暫時租）',
+    latitude: 22.313223,
+    longitude: 113.936656,
+    heightLimit: 2.0,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '首小時 $35｜其後 $50/hr（純時租・不設日泊及30分鐘免費）',
+    privilegeText: '最接近一號客運大樓接機／送機大堂；若只需短停 30 分鐘內或長泊，建議改泊四號停車場（P4）'
+  },
+  {
+    parkId: 'mall-hkia-p3',
+    name: '香港國際機場三號停車場（P3）',
+    mtrStation: '機場站',
+    aliases: ['機場三號停車場', '香港國際機場', '香港機場', '機場', 'HKIA', 'Airport', 'Car Park 3', 'P3'],
+    excludeGovKeywords: ['一號', '四號', '的士', '輕型貨車', '港珠澳'],
+    district: '離島區',
+    displayAddress: '新界大嶼山香港國際機場翔天中路（近航天城／二號客運大樓方向）',
+    latitude: 22.318544,
+    longitude: 113.937837,
+    heightLimit: 2.0,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '詳見機場官網最新收費（支援車牌識別免觸式進出）',
+    privilegeText: '鄰近一號及二號客運大樓與航天城，支援八達通及信用卡免觸式繳費'
+  },
+  {
+    parkId: 'mall-11-skies',
+    name: '11 SKIES 停車場（航天城）',
+    mtrStation: '博覽館站 / 機場站',
+    aliases: ['11 SKIES', '航天城', 'SkyCity', '香港國際機場', '機場', '博覽館'],
+    excludeGovKeywords: ['一號', '三號', '四號', '的士', '輕型貨車', '港珠澳'],
+    district: '離島區',
+    displayAddress: '新界大嶼山香港國際機場航天城東路6號（設北／南停車場・行人天橋接駁機場及亞博）',
+    latitude: 22.3184,
+    longitude: 113.9412,
+    heightLimit: 2.4,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '時租 $33/hr｜日泊 $200/日｜首3天長泊約 $400',
+    privilegeText: '限高 2.4m 對高身七人車／SUV 友善；享用長泊優惠須於離場前親身到 1 樓禮賓部登記八達通'
   }
 ];
 

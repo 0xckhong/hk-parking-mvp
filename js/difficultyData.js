@@ -201,6 +201,17 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '現代大型商廈／商場車場規劃，樓底及車道闊度充裕，大車泊位友善'
   },
   {
+    keywords: ['機場一號停車場', '機場四號停車場', '機場三號停車場'],
+    excludeKeywords: ['的士', '輕型貨車'],
+    level: 'easy',
+    note: '大型機場多層車場，車道及泊位清晰寬敞；留意限高 2.0m'
+  },
+  {
+    keywords: ['11 SKIES', '航天城'],
+    level: 'easy',
+    note: '全新大型商業車場，限高 2.4m 極充裕、車道寬敞，高身七人車及長泊友善'
+  },
+  {
     keywords: ['朗豪坊'],
     level: 'normal',
     note: '限高2.3m樓底充裕、場內標準；惟上海街入口繁忙多車需留意行人'
