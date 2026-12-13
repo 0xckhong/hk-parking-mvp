@@ -196,7 +196,7 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '西九新落成大型基建車場，車道極闊、指示清晰、車位寬敞'
   },
   {
-    keywords: ['圍方', 'PopCorn', 'YOHO MALL', '形點', '如心廣場', '利園三期', 'THE SOUTHSIDE', '長江集團中心', '太古坊', '港島東中心', '中環廣場', '數碼港'],
+    keywords: ['圍方', 'PopCorn', 'YOHO MALL', 'YOHO MIX', '元點', '形點', '如心廣場', '利園三期', 'THE SOUTHSIDE', '長江集團中心', '太古坊', '港島東中心', '中環廣場', '數碼港', 'GO PARK', '天璽·天', '天壐·天', '海天晉滙', 'PopWalk', '天晉滙', 'life@KCC', '錦薈坊'],
     level: 'easy',
     note: '現代大型商廈／商場車場規劃，樓底及車道闊度充裕，大車泊位友善'
   },
