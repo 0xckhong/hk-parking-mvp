@@ -218,11 +218,32 @@ export function formatDistanceText(distKm) {
 
 /**
  * 零成本雙地圖一鍵導航 URL Scheme
- * 注意高德必須保留 coordinate=wgs84 及 lon,lat 次序！
+ * 注意高德網頁版必須保留 coordinate=wgs84 及 lon,lat 次序；
+ * 手機原生 Scheme (iosamap:// / androidamap://) 則必須帶 dev=1 將香港 WGS-84 座標校準至高德圖資！
  */
 export function buildAmapUrl(lat, lon, name) {
   const safeName = encodeURIComponent(name || '目的地停車場');
   return `https://uri.amap.com/navigation?to=${lon},${lat},${safeName}&mode=car&coordinate=wgs84&callnative=1`;
+}
+
+export function detectMobilePlatform() {
+  if (typeof navigator === 'undefined') return 'web';
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'web';
+}
+
+export function buildAmapNativeUrl(lat, lon, name, platform = detectMobilePlatform()) {
+  const safeName = encodeURIComponent(name || '目的地停車場');
+  if (platform === 'ios') {
+    return `iosamap://navi?sourceApplication=hk-parking-mvp&poiname=${safeName}&lat=${lat}&lon=${lon}&dev=1&style=0`;
+  }
+  if (platform === 'android') {
+    return `androidamap://navi?sourceApplication=hk-parking-mvp&poiname=${safeName}&lat=${lat}&lon=${lon}&dev=1&style=0`;
+  }
+  return null;
 }
 
 export function buildGoogleMapsUrl(lat, lon) {

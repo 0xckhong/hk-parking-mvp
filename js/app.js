@@ -24,6 +24,7 @@ import {
   filterAndSortCarparks,
   formatDistanceText,
   buildAmapUrl,
+  buildAmapNativeUrl,
   buildGoogleMapsUrl
 } from './scoring.js';
 import {
@@ -1193,6 +1194,11 @@ function renderCarparkCards() {
         park.isTopPick;
 
       const amapUrl = buildAmapUrl(park.latitude, park.longitude, park.name);
+      const amapNativeUrl = buildAmapNativeUrl(park.latitude, park.longitude, park.name);
+      const amapHref = amapNativeUrl || amapUrl;
+      const amapTargetAttrs = amapNativeUrl
+        ? `data-amap-web="${escapeHtml(amapUrl)}"`
+        : 'target="_blank" rel="noopener noreferrer"';
       const gmapsUrl = buildGoogleMapsUrl(park.latitude, park.longitude);
       const walkPreviewUrl = buildGoogleWalkingUrl(
         park.latitude,
@@ -1582,9 +1588,8 @@ function renderCarparkCards() {
           <!-- 雙地圖並排一鍵導航按鈕 -->
           <div class="grid grid-cols-2 gap-2.5 pt-0.5">
             <a
-              href="${escapeHtml(amapUrl)}"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="${escapeHtml(amapHref)}"
+              ${amapTargetAttrs}
               class="skin-btn-primary min-h-[46px] px-3 font-extrabold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition"
             >
               ${ICONS.navArrow}
