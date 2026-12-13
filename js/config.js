@@ -11,10 +11,16 @@ export const NOMINATIM_SEARCH_URL =
   'https://nominatim.openstreetmap.org/search';
 
 /**
- * Supabase 前端公開唯讀設定（Phase 2 歷史時段預測）
+ * 純 GitHub 零資料庫自動滾動統計分支（方案 B 預設啟用，免 API Key）
+ * GitHub Actions 每 30 分鐘自動將各星期及時段嘅平均吉位與滿座機率更新至獨立 `parking-stats` 分支。
+ */
+export const GITHUB_STATS_BASE_URL =
+  'https://raw.githubusercontent.com/0xckhong/hk-parking-mvp/parking-stats';
+
+/**
+ * Supabase 前端公開唯讀設定（選配雙軌兼容：如有填寫則優先查詢 Supabase RPC，留空則自動讀取上方 GitHub 統計庫）
  * ⚠️ 安全規範：此處只可填入唯讀嘅 SUPABASE_ANON_KEY（配合 RLS SELECT only），
  * 絕不可填入 SUPABASE_SERVICE_ROLE_KEY！
- * 如留空，前端會自動優雅降級顯示「歷史數據收集中」，亦可於介面「⚙️ 預測設定」貼入測試。
  */
 export const SUPABASE_PUBLIC_CONFIG = {
   url: '',

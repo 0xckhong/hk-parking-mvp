@@ -4,11 +4,11 @@ on:
   schedule:
     # 每 30 分鐘自動執行一次（UTC 時間，腳本內部自動轉換為香港時區 HKT UTC+8）
     - cron: '*/30 * * * *'
-  # 支援喺 GitHub Actions 頁面一鍵手動測試觸發 (Run workflow)
+  # 支援喺 GitHub Actions 頁面或 gh workflow run 一鍵手動觸發
   workflow_dispatch:
     inputs:
       force_cleanup:
-        description: '同時執行超過 60 日舊數據清理'
+        description: '同時執行超過 60 日舊數據清理（如有連接 Supabase）'
         required: false
         default: 'false'
         type: choice
@@ -16,9 +16,9 @@ on:
           - 'false'
           - 'true'
 
-# 最小權限原則：僅需唯讀檢出程式碼
+# 允許使用內置 GITHUB_TOKEN 將滾動統計快照寫入獨立嘅 parking-stats 分支（免外部 API Key，且不影響 main 分支紀錄）
 permissions:
-  contents: read
+  contents: write
 
 # 避免排程延遲時重疊執行
 concurrency:
@@ -31,17 +31,40 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - name: Checkout repository
+      - name: Checkout main repository
         uses: actions/checkout@v4
 
-      - name: Fetch data.gov.hk vacancy & batch insert into Supabase
+      - name: Pull existing rolling stats from parking-stats branch
+        run: |
+          mkdir -p _stats_work
+          if git ls-remote --exit-code --heads origin parking-stats >/dev/null 2>&1; then
+            git fetch --depth=1 origin parking-stats
+            git --work-tree=_stats_work checkout FETCH_HEAD -- .
+          else
+            echo "首次初始化 parking-stats 數據分支..."
+          fi
+
+      - name: Fetch data.gov.hk vacancy & update rolling stats
         env:
-          # 嚴格透過 GitHub Secrets 注入後端寫入金鑰，絕不寫入前端程式碼
+          # 雙軌兼容：未設定 Supabase Secrets 時自動以純 GitHub 滾動統計模式運行；如有設定則同時寫入兩邊
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           if [ "${{ inputs.force_cleanup }}" = "true" ]; then
-            python3 scripts/collect_vacancy.py --cleanup
+            python3 scripts/collect_vacancy.py --github-stats-dir _stats_work --cleanup
           else
-            python3 scripts/collect_vacancy.py
+            python3 scripts/collect_vacancy.py --github-stats-dir _stats_work
           fi
+
+      - name: Publish single-commit snapshot to parking-stats branch
+        env:
+          GH_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd _stats_work
+          rm -rf .git
+          git init -b parking-stats
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(stats): update HK parking 30-min rolling stats"
+          git push --force "https://x-access-token:${GH_PAT}@github.com/${GITHUB_REPOSITORY}.git" parking-stats:parking-stats

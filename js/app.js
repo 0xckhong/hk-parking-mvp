@@ -515,13 +515,14 @@ function renderEtaControls() {
     els.etaQuickSlots.appendChild(btn);
   });
 
-  // Update gear icon badge color based on Supabase connection status
+  // Update gear icon badge color based on GitHub Auto-Stats / Supabase connection status
   const { url, anonKey } = getActiveSupabaseConfig();
   const configured = Boolean(url && anonKey);
+  const githubAutoActive = state.predictionStatus === 'github_auto';
   els.openSupabaseCfgBtn.className = `shrink-0 min-h-[38px] px-2.5 text-xs transition flex items-center justify-center ${
     state.predictionStatus === 'security_blocked'
       ? 'skin-subbox border-rose-500/60 text-rose-300'
-      : configured
+      : configured || githubAutoActive
         ? 'skin-subbox border-emerald-500/50 text-emerald-300'
         : 'skin-seg-idle text-slate-400 hover:text-slate-200'
   }`;
@@ -529,8 +530,8 @@ function renderEtaControls() {
     state.predictionStatus === 'security_blocked'
       ? '金鑰安全攔截'
       : configured
-        ? '已設定唯讀連線'
-        : '未設定（收集中模式）';
+        ? '已連接自建 Supabase'
+        : 'GitHub 自動統計運行中';
 }
 
 async function refreshVisiblePredictions() {

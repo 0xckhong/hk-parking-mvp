@@ -1,7 +1,13 @@
-import { SUPABASE_PUBLIC_CONFIG, WEEKDAY_OPTIONS, HALF_HOUR_OPTIONS } from './config.js';
+import {
+  GITHUB_STATS_BASE_URL,
+  SUPABASE_PUBLIC_CONFIG,
+  WEEKDAY_OPTIONS,
+  HALF_HOUR_OPTIONS
+} from './config.js';
 import { loadLocalSupabaseConfig } from './storage.js';
 
 const predictionCache = new Map();
+const githubDayCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 /**
@@ -64,7 +70,6 @@ export function validateFrontendAnonKey(key) {
     };
   }
 
-  // 若為 JWT 格式，解碼 payload 檢查 role 欄位
   const parts = trimmed.split('.');
   if (parts.length === 3) {
     try {
@@ -79,7 +84,7 @@ export function validateFrontendAnonKey(key) {
         };
       }
     } catch {
-      // 非標準 JSON payload 則交由 Supabase 伺服器驗證
+      // 非標準 JSON payload 則交由伺服器驗證
     }
   }
 
@@ -95,38 +100,125 @@ export function getActiveSupabaseConfig() {
 
 export function clearPredictionCache() {
   predictionCache.clear();
+  githubDayCache.clear();
 }
 
 /**
- * 批次向 Supabase RPC `get_parking_predictions` 查詢指定星期幾及時段嘅往績平均吉位與滿座風險
+ * 從 GitHub 獨立 `parking-stats` 分支讀取指定星期幾嘅滾動統計 JSON（單檔按星期快取，切換 48 個時段 0ms 即應）
  */
-export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
-  const { url, anonKey } = getActiveSupabaseConfig();
-
-  if (!url || !anonKey) {
+async function fetchGithubRollingPredictions(cleanIds, dayOfWeek, hourSlot) {
+  if (!GITHUB_STATS_BASE_URL) {
     return {
       status: 'unconfigured',
-      message: '尚未連接 Supabase 歷史庫（顯示即時數據，往績收集中）',
+      message: '尚未設定統計庫來源',
       predictionsMap: new Map()
     };
   }
 
-  const keyCheck = validateFrontendAnonKey(anonKey);
-  if (!keyCheck.valid) {
-    return {
-      status: keyCheck.isForbiddenSecret ? 'security_blocked' : 'unconfigured',
-      message: keyCheck.reason,
-      predictionsMap: new Map()
-    };
+  const dow = Number(dayOfWeek);
+  const slotKey = String(Number(hourSlot));
+  let dayData = null;
+
+  const cachedDay = githubDayCache.get(dow);
+  if (cachedDay && Date.now() - cachedDay.ts < CACHE_TTL_MS) {
+    dayData = cachedDay.data;
+  } else {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const bucket = Math.floor(Date.now() / CACHE_TTL_MS);
+      const res = await fetch(
+        `${GITHUB_STATS_BASE_URL.replace(/\/+$/, '')}/stats_day_${dow}.json?t=${bucket}`,
+        { signal: controller.signal }
+      );
+      if (res.status === 404) {
+        // 該星期幾尚未到達首次排程時間（例如剛啟用首日查詢明日星期一），屬正常累積過程
+        dayData = { slots: {} };
+        githubDayCache.set(dow, { ts: Date.now(), data: dayData });
+      } else if (!res.ok) {
+        throw new Error(`GitHub Stats HTTP ${res.status}`);
+      } else {
+        dayData = await res.json();
+        githubDayCache.set(dow, { ts: Date.now(), data: dayData });
+      }
+    } catch (err) {
+      console.warn('讀取 GitHub 自動統計分支暫時略過:', err);
+      return {
+        status: 'github_auto',
+        message: '歷史數據收集中',
+        predictionsMap: new Map()
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  const cleanIds = [...new Set((parkIds || []).filter((id) => id && !String(id).startsWith('mall-')))];
+  const slotMap = dayData?.slots?.[slotKey] || {};
+  const map = new Map();
+
+  for (const pid of cleanIds) {
+    const arr = slotMap[pid];
+    if (Array.isArray(arr) && arr.length >= 3 && Number(arr[0]) >= 1) {
+      const n = Number(arr[0]);
+      const sumVac = Number(arr[1]);
+      const fullCnt = Number(arr[2]);
+      map.set(String(pid), {
+        sampleCount: Math.max(1, Math.round(n)),
+        avgVacancy: Math.max(0, Math.round(sumVac / n)),
+        fullProbPct: Math.min(100, Math.max(0, Math.round((fullCnt / n) * 100)))
+      });
+    }
+  }
+
+  return {
+    status: 'github_auto',
+    message: '已連接 GitHub 每 30 分鐘自動統計庫',
+    predictionsMap: map
+  };
+}
+
+/**
+ * 查詢指定星期幾及時段嘅往績平均吉位與滿座風險：
+ * - 若用戶填寫咗有效唯讀 Supabase 設定，優先查詢 Supabase RPC；
+ * - 否則自動無縫讀取 GitHub `parking-stats` 每 30 分鐘滾動統計分支（免 API Key）。
+ */
+export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
+  const cleanIds = [
+    ...new Set(
+      (parkIds || []).filter(
+        (id) =>
+          id &&
+          !String(id).startsWith('mall-') &&
+          !String(id).startsWith('mtr-') &&
+          !String(id).startsWith('osm-')
+      )
+    )
+  ];
+
+  const { url, anonKey } = getActiveSupabaseConfig();
+
+  if (anonKey) {
+    const keyCheck = validateFrontendAnonKey(anonKey);
+    if (!keyCheck.valid && keyCheck.isForbiddenSecret) {
+      return {
+        status: 'security_blocked',
+        message: keyCheck.reason,
+        predictionsMap: new Map()
+      };
+    }
+  }
+
   if (cleanIds.length === 0) {
     return {
-      status: 'ok',
+      status: url && anonKey ? 'ok' : 'github_auto',
       message: '',
       predictionsMap: new Map()
     };
+  }
+
+  // 預設走純 GitHub 自動滾動統計分支（方案 B）
+  if (!url || !anonKey) {
+    return fetchGithubRollingPredictions(cleanIds, dayOfWeek, hourSlot);
   }
 
   const cacheKey = `${dayOfWeek}:${hourSlot}:${cleanIds.slice().sort().join(',')}`;
@@ -184,12 +276,8 @@ export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
       predictionsMap: map
     };
   } catch (err) {
-    console.warn('Supabase 歷史預測查詢降級:', err);
-    return {
-      status: 'error',
-      message: '歷史數據連線暫不可用，已優雅降級為即時模式',
-      predictionsMap: new Map()
-    };
+    console.warn('Supabase 查詢失敗，自動切換至 GitHub 滾動統計庫:', err);
+    return fetchGithubRollingPredictions(cleanIds, dayOfWeek, hourSlot);
   } finally {
     clearTimeout(timer);
   }

@@ -14,12 +14,9 @@
   - **🗺️ Google Maps**（方便睇街景認車場入口及泊車後步行）
 - **GPS + 香港地點搜尋 + 常用收藏**：內置 OpenStreetMap Nominatim 香港全境邊界搜尋及 `localStorage` 自訂俗稱別名快捷鍵。
 
-### Phase 2：Supabase + GitHub Actions 歷史數據與滿座風險預測
-- **每 30 分鐘自動收集**：透過 `.github/workflows/collect-vacancy.yml` 執行零依賴 Python 腳本 `scripts/collect_vacancy.py`，按香港時區（`Asia/Hong_Kong`）批次寫入 Supabase `vacancy_snapshots`。
-- **60 日自動清理防爆容量**：SQL 內置 `cleanup_old_vacancy_snapshots(60)`（支援 `pg_cron` 並由 GitHub Actions 每日凌晨雙重自動觸發），60 日連索引僅佔約 ~135MB，穩守 Supabase 500MB 免費上限。
-- **嚴格金鑰與 RLS 權限隔離**：
-  - 後端寫入只經 GitHub Secrets 讀取 `SUPABASE_SERVICE_ROLE_KEY`。
-  - 前端只允許唯讀 `SUPABASE_ANON_KEY`（Supabase RLS 強制限制 `SELECT` only，且前端內置 `service_role` / `sb_secret_` 誤貼自動攔截保護）。
+### Phase 2：GitHub Actions 每 30 分鐘自動儲數據與滿座風險預測（預設零資料庫自動運行 + 支援雙軌 Supabase）
+- **預設純 GitHub 滾動統計庫（零設定、免 API Key）**：透過 `.github/workflows/collect-vacancy.yml` 每 30 分鐘執行零依賴 Python 腳本 `scripts/collect_vacancy.py`，按香港時區（`Asia/Hong_Kong`）將全港車場「星期幾 × 48 個半小時時段」嘅滾動平均吉位與滿座機率寫入獨立 `parking-stats` 分支（採用單一 Commit 快照及 9 周滾動衰減，全港數據僅佔 ~200KB，永不膨脹 Repo 亦不影響 `main` 分支紀錄）。
+- **選配雙軌 Supabase 原始快照庫**：如需同時儲存 60 日逐筆原始時間軸紀錄，可按下方步驟設定 Supabase（SQL 內置 `cleanup_old_vacancy_snapshots(60)` 自動防爆 500MB 上限，並嚴格隔離 `SUPABASE_SERVICE_ROLE_KEY` 與前端唯讀 `SUPABASE_ANON_KEY`）。
 
 ### Phase 3：按需卡片內嵌查價 + 香港區可用 AI 策略接口 + 路邊咪錶擴展架構
 - **卡片內一鍵即查時租／優惠（免跳出 App）**：[`js/liveFeeLookup.js`](./js/liveFeeLookup.js) 配合 Vercel Serverless [`api/parking-fee.js`](./api/parking-fee.js)（靜態環境自動降級為直連 CORS 檢索），喺卡片內即時展開政府隱藏詳細屬性（付款方式、EV 充電位、免泊寬限分鐘、電話）及網上最新時租／日夜泊摘要，並支援一鍵帶入備註保存。

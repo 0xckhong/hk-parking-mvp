@@ -296,14 +296,14 @@
         </div>
       </div>
 
-      <!-- Supabase 唯讀連線設定抽屜 -->
+      <!-- 歷史預測數據源設定抽屜 -->
       <form id="supabaseCfgForm" class="hidden skin-subbox p-3 space-y-2 text-xs">
         <div class="flex items-center justify-between">
-          <span class="font-bold text-sky-300">Supabase 歷史預測庫連線（唯讀 RLS）</span>
-          <span id="supabaseCfgStatusBadge" class="text-[11px] text-slate-400"></span>
+          <span class="font-bold text-sky-300">歷史預測數據源（預設 GitHub 自動統計）</span>
+          <span id="supabaseCfgStatusBadge" class="text-[11px] text-emerald-300 font-semibold"></span>
         </div>
         <p class="text-[11px] text-slate-400 leading-relaxed">
-          只可填入公開唯讀嘅 <code class="text-emerald-300">SUPABASE_ANON_KEY</code>（前端會自動攔截 <code class="text-rose-300">service_role</code> 私鑰）。
+          預設已直連你嘅 GitHub <code class="text-emerald-300">parking-stats</code> 分支（每 30 分鐘自動儲數據，免填任何 Key）。如需改連自建 Supabase，只可填入唯讀 <code class="text-emerald-300">SUPABASE_ANON_KEY</code>。
         </p>
         <input
           id="supabaseUrlInput"

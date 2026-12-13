@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v26';
+const CACHE_NAME = 'hk-parking-shell-v27';
 const APP_SHELL = [
   './',
   './index.html',
@@ -51,6 +51,7 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('overpass-api.de') ||
     url.hostname.includes('kumi.systems') ||
     url.hostname.includes('jina.ai') ||
+    url.hostname.includes('githubusercontent.com') ||
     url.hostname.includes('supabase.co') ||
     url.pathname.includes('/api/')
   ) {
