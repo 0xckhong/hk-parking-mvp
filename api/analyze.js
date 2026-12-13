@@ -39,10 +39,13 @@ export default async function handler(req, res) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
   const { destination = '', arrivalLabel = '而家即時', carparks = [], question = '' } = body;
 
-  const compactContext = carparks.slice(0, 5).map((p) => ({
+  const compactContext = carparks.slice(0, 7).map((p) => ({
     name: p.name,
+    type: p.type || '停車場',
     status: p.statusLabel,
-    vacancy: p.rawVacancy,
+    vacancy: p.totalSpaces ? `${p.rawVacancy}/${p.totalSpaces}` : p.rawVacancy,
+    heightLimit: p.heightLimit || '未標示',
+    difficulty: p.difficulty || '標準',
     walkMins: p.walkMinutes,
     walkMeters: p.walkMeters,
     hourly: p.hourlyRateText || '未標示',
@@ -51,7 +54,7 @@ export default async function handler(req, res) {
   }));
 
   const systemPrompt =
-    '你係香港資深駕駛及泊車策略顧問。請用精簡地道廣東話（100字內），根據提供嘅即時空位、實際步程、時租優惠及滿座風險，直接俾出「首選車場＋後備車場＋慳錢/避塞貼士」。';
+    '你係香港資深駕駛及泊車策略顧問。請用精簡地道廣東話（3點列點、120字內，免Emoji），根據提供嘅即時空位、新式路邊咪錶雷達空位、實際步程、限高難泊度、時租優惠及滿座風險，直接回答問題並俾出「首選方案＋後備方案＋慳錢/避伏貼士」。';
   const userPrompt = JSON.stringify({
     destination,
     arrivalLabel,

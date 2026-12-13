@@ -190,7 +190,8 @@ export async function fetchSlotPredictions(parkIds, dayOfWeek, hourSlot) {
           id &&
           !String(id).startsWith('mall-') &&
           !String(id).startsWith('mtr-') &&
-          !String(id).startsWith('osm-')
+          !String(id).startsWith('osm-') &&
+          !String(id).startsWith('meter-')
       )
     )
   ];

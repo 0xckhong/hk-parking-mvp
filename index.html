@@ -326,8 +326,14 @@
         </div>
       </form>
 
-      <!-- 搜尋半徑 -->
+      <!-- 車位類別（全部 / 停車場 / 新式路邊咪錶） -->
       <div class="flex items-center gap-2 pt-2" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+        <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">車位</span>
+        <div id="venueTypeTabs" class="grid grid-cols-3 gap-1.5 flex-1"></div>
+      </div>
+
+      <!-- 搜尋半徑 -->
+      <div class="flex items-center gap-2">
         <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">範圍</span>
         <div id="radiusTabs" class="grid grid-cols-4 gap-1.5 flex-1"></div>
       </div>
@@ -354,19 +360,77 @@
       </button>
     </div>
 
-    <!-- Phase 3 內嵌綜合泊車難度與策略建議面板 -->
-    <section id="aiAdvisorPanel" class="hidden skin-panel p-3.5 space-y-2 text-xs">
+    <!-- Phase 3 互動式 AI 綜合泊車難度、策略建議與自然語言問答面板 -->
+    <section id="aiAdvisorPanel" class="hidden skin-panel p-3.5 space-y-2.5 text-xs">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="font-extrabold text-white tracking-wide">STRATEGY // 泊車策略建議</span>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-extrabold text-white tracking-wide">AI ADVISOR // 泊車策略與問答</span>
           <span id="aiDifficultyBadge" class="skin-chip px-2 py-0.5 text-[11px] font-bold"></span>
         </div>
-        <button id="closeAiPanelBtn" type="button" class="text-slate-400 hover:text-white px-1.5 py-0.5">收起 ▲</button>
+        <button id="closeAiPanelBtn" type="button" class="text-slate-400 hover:text-white px-1.5 py-0.5 shrink-0">收起 ▲</button>
       </div>
-      <p id="aiSummaryText" class="text-slate-200 leading-relaxed"></p>
-      <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1.5" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <span id="aiProviderText"></span>
-        <button id="refreshAiBtn" type="button" class="font-semibold hover:underline" style="color: var(--skin-accent)">重新分析</button>
+
+      <!-- 一鍵車主情境問答快捷鍵 -->
+      <div id="aiQuickPrompts" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+      <!-- 策略回覆內容 -->
+      <div id="aiSummaryText" class="skin-subbox p-3 text-slate-100 leading-relaxed whitespace-pre-line"></div>
+
+      <!-- 自然語言問答輸入欄 -->
+      <form id="aiAskForm" class="flex gap-1.5">
+        <input
+          id="aiQuestionInput"
+          type="text"
+          maxlength="80"
+          placeholder="問泊車顧問（如：揸七人車泊3個鐘邊度最抵又好泊？）"
+          class="skin-input flex-1 min-h-[38px] px-3 text-slate-100 placeholder-slate-500 text-xs"
+        />
+        <button
+          id="aiAskSubmitBtn"
+          type="submit"
+          class="skin-btn-primary shrink-0 px-3.5 min-h-[38px] font-extrabold text-xs active:scale-[0.98] transition"
+        >
+          發問
+        </button>
+      </form>
+
+      <!-- 選配香港直連 OpenRouter / DeepSeek Key 設定抽屜 -->
+      <form id="aiKeyCfgForm" class="hidden skin-subbox p-2.5 space-y-2 text-[11px]">
+        <div class="flex items-center justify-between font-bold text-sky-300">
+          <span>香港直連 LLM 金鑰設定（選配・僅存本機）</span>
+          <span class="text-slate-400 font-normal">避開 Google AI Studio 地區限制</span>
+        </div>
+        <div class="flex gap-1.5">
+          <select id="aiProviderSelect" class="skin-input min-h-[34px] px-2 text-slate-100 text-xs">
+            <option value="openrouter">OpenRouter (香港免VPN)</option>
+            <option value="deepseek">DeepSeek 官方 API</option>
+          </select>
+          <input
+            id="aiModelInput"
+            type="text"
+            placeholder="deepseek/deepseek-chat"
+            class="skin-input flex-1 min-h-[34px] px-2.5 text-slate-100 text-xs font-mono"
+          />
+        </div>
+        <input
+          id="aiApiKeyInput"
+          type="password"
+          autocomplete="off"
+          placeholder="貼上 OpenRouter (sk-or-...) 或 DeepSeek API Key（留空則用內置引擎）"
+          class="skin-input w-full min-h-[34px] px-2.5 text-slate-100 text-xs font-mono"
+        />
+        <div class="flex items-center justify-end gap-1.5">
+          <button id="clearAiKeyBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-slate-400 hover:text-rose-300">清除</button>
+          <button type="submit" class="skin-btn-primary px-3 py-1 font-bold">儲存並重新分析</button>
+        </div>
+      </form>
+
+      <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+        <span id="aiProviderText" class="truncate"></span>
+        <div class="shrink-0 flex items-center gap-2.5">
+          <button id="toggleAiKeyCfgBtn" type="button" class="hover:text-slate-300 underline">AI 金鑰設定</button>
+          <button id="refreshAiBtn" type="button" class="font-semibold hover:underline" style="color: var(--skin-accent)">重新分析</button>
+        </div>
       </div>
     </section>
 

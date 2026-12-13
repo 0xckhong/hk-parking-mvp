@@ -2,6 +2,7 @@ import {
   RADIUS_OPTIONS,
   DEFAULT_RADIUS_KM,
   SORT_OPTIONS,
+  VENUE_TYPE_OPTIONS,
   WEEKDAY_OPTIONS,
   HALF_HOUR_OPTIONS,
   FEATURE_FLAGS
@@ -45,7 +46,12 @@ import {
   getCachedLiveFeeResult,
   lookupLiveParkingFee
 } from './liveFeeLookup.js';
-import { requestParkingStrategyAnalysis } from './aiAdvisor.js';
+import {
+  AI_QUICK_PROMPTS,
+  loadLocalAiConfig,
+  saveLocalAiConfig,
+  requestParkingStrategyAnalysis
+} from './aiAdvisor.js';
 import { fetchNearbyMeteredClusters } from './meters.js';
 import { discoverNearbyOsmCarparks } from './osmCarparks.js';
 import { ICONS } from './icons.js';
@@ -61,6 +67,9 @@ const initialHkt = getCurrentHktDayAndSlot();
 
 const state = {
   carparks: [],
+  streetMeters: [],
+  metersLoading: false,
+  venueType: 'all', // 'all' | 'carpark' | 'meter'
   syncedAt: null,
   isSyncing: false,
   activeSkinId: loadSavedSkinId(),
@@ -83,10 +92,12 @@ const state = {
   // 卡片內嵌按需即查時租/優惠狀態（免跳出 App）
   expandedFeeParkIds: new Set(),
   loadingFeeParkIds: new Set(),
-  // Phase 3: AI 泊車策略面板狀態
+  // Phase 3: AI 泊車策略與自然語言問答狀態
   aiPanelOpen: false,
   aiLoading: false,
-  aiResult: null
+  aiResult: null,
+  aiActivePromptId: 'overall',
+  aiQuestion: ''
 };
 
 // DOM References
@@ -140,6 +151,7 @@ const els = {
   clearSupabaseCfgBtn: document.getElementById('clearSupabaseCfgBtn'),
   closeSupabaseCfgBtn: document.getElementById('closeSupabaseCfgBtn'),
 
+  venueTypeTabs: document.getElementById('venueTypeTabs'),
   radiusTabs: document.getElementById('radiusTabs'),
   sortTabs: document.getElementById('sortTabs'),
   resultSummaryText: document.getElementById('resultSummaryText'),
@@ -147,7 +159,17 @@ const els = {
   aiAnalyzeBtnText: document.getElementById('aiAnalyzeBtnText'),
   aiAdvisorPanel: document.getElementById('aiAdvisorPanel'),
   aiDifficultyBadge: document.getElementById('aiDifficultyBadge'),
+  aiQuickPrompts: document.getElementById('aiQuickPrompts'),
   aiSummaryText: document.getElementById('aiSummaryText'),
+  aiAskForm: document.getElementById('aiAskForm'),
+  aiQuestionInput: document.getElementById('aiQuestionInput'),
+  aiAskSubmitBtn: document.getElementById('aiAskSubmitBtn'),
+  toggleAiKeyCfgBtn: document.getElementById('toggleAiKeyCfgBtn'),
+  aiKeyCfgForm: document.getElementById('aiKeyCfgForm'),
+  aiProviderSelect: document.getElementById('aiProviderSelect'),
+  aiModelInput: document.getElementById('aiModelInput'),
+  aiApiKeyInput: document.getElementById('aiApiKeyInput'),
+  clearAiKeyBtn: document.getElementById('clearAiKeyBtn'),
   aiProviderText: document.getElementById('aiProviderText'),
   closeAiPanelBtn: document.getElementById('closeAiPanelBtn'),
   refreshAiBtn: document.getElementById('refreshAiBtn'),
@@ -290,6 +312,21 @@ function renderSkinSwitcher() {
   }).join('');
 }
 
+function getActiveCandidatePool() {
+  if (state.venueType === 'carpark') return state.carparks;
+  if (state.venueType === 'meter') return state.streetMeters;
+  return [...state.carparks, ...state.streetMeters];
+}
+
+function updateHeaderSyncSummary() {
+  if (!state.syncedAt) return;
+  const meterSuffix =
+    FEATURE_FLAGS.enableStreetMeters && state.streetMeters.length > 0
+      ? ' + 雷達咪錶'
+      : '';
+  els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(state.syncedAt)} · 全港 ${state.carparks.length} 場${meterSuffix}`;
+}
+
 function selectSkin(skinId) {
   const skin = applySkinToDocument(skinId);
   state.activeSkinId = skin.id;
@@ -297,6 +334,7 @@ function selectSkin(skinId) {
   renderFavorites();
   renderControlTabs();
   renderEtaControls();
+  renderAiQuickPrompts();
   renderCarparkCards();
 }
 
@@ -312,10 +350,11 @@ function setDestination({ label, lat, lon, source = 'manual' }, promptSaveHint =
   renderFavorites();
   renderCarparkCards();
   refreshVisiblePredictions();
+  refreshNearbyStreetMeters();
   refreshVisibleWalkingRoutes();
   refreshOsmSupplementalCarparks();
   if (state.aiPanelOpen) {
-    runAiStrategyAnalysis();
+    runAiStrategyAnalysis(state.aiQuestion);
   }
 
   if (promptSaveHint) {
@@ -390,6 +429,33 @@ function renderFavorites() {
 }
 
 function renderControlTabs() {
+  // Venue type buttons (全部車位 / 停車場 / 路邊咪錶)
+  if (els.venueTypeTabs) {
+    els.venueTypeTabs.innerHTML = '';
+    VENUE_TYPE_OPTIONS.forEach((opt) => {
+      const active = state.venueType === opt.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `min-h-[38px] text-xs border transition inline-flex items-center justify-center gap-1 ${
+        active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+      }`;
+      btn.innerHTML =
+        opt.id === 'meter'
+          ? `${ICONS.meter}<span>${escapeHtml(opt.label)}</span>`
+          : `<span>${escapeHtml(opt.label)}</span>`;
+      btn.addEventListener('click', () => {
+        state.venueType = opt.id;
+        renderControlTabs();
+        renderCarparkCards();
+        refreshVisibleWalkingRoutes();
+        if (state.aiPanelOpen) {
+          runAiStrategyAnalysis(state.aiQuestion);
+        }
+      });
+      els.venueTypeTabs.appendChild(btn);
+    });
+  }
+
   // Radius buttons
   els.radiusTabs.innerHTML = '';
   RADIUS_OPTIONS.forEach((opt) => {
@@ -405,6 +471,7 @@ function renderControlTabs() {
       renderControlTabs();
       renderCarparkCards();
       refreshVisiblePredictions();
+      refreshNearbyStreetMeters();
       refreshVisibleWalkingRoutes();
     });
     els.radiusTabs.appendChild(btn);
@@ -564,13 +631,14 @@ async function refreshVisiblePredictions() {
 
 let walkingReqSeq = 0;
 async function refreshVisibleWalkingRoutes() {
-  if (state.carparks.length === 0) return;
+  const pool = getActiveCandidatePool();
+  if (pool.length === 0) return;
 
   const seq = ++walkingReqSeq;
   const { lat, lon, label } = state.destination;
 
   const nearbyCandidates = filterAndSortCarparks(
-    state.carparks,
+    pool,
     lat,
     lon,
     state.radiusKm,
@@ -590,6 +658,37 @@ async function refreshVisibleWalkingRoutes() {
   }
 }
 
+let meterReqSeq = 0;
+async function refreshNearbyStreetMeters({ forceRefresh = false } = {}) {
+  if (!FEATURE_FLAGS.enableStreetMeters) return;
+  const seq = ++meterReqSeq;
+  state.metersLoading = true;
+  if (state.venueType === 'meter' && state.streetMeters.length === 0) {
+    renderCarparkCards();
+  }
+
+  try {
+    const clusters = await fetchNearbyMeteredClusters(
+      state.destination.lat,
+      state.destination.lon,
+      Math.max(state.radiusKm, 2.0),
+      { enabled: true, forceRefresh }
+    );
+    if (seq !== meterReqSeq) return;
+    state.streetMeters = clusters;
+    state.metersLoading = false;
+    updateHeaderSyncSummary();
+    renderCarparkCards();
+    refreshVisibleWalkingRoutes();
+  } catch (err) {
+    console.warn('拉取新式路邊咪錶 CSV 略過:', err);
+    if (seq === meterReqSeq) {
+      state.metersLoading = false;
+      renderCarparkCards();
+    }
+  }
+}
+
 let osmReqSeq = 0;
 async function refreshOsmSupplementalCarparks() {
   if (state.carparks.length === 0) return;
@@ -599,9 +698,7 @@ async function refreshOsmSupplementalCarparks() {
   const extraOsmParks = await discoverNearbyOsmCarparks(lat, lon, state.carparks);
   if (extraOsmParks.length > 0) {
     state.carparks = [...state.carparks, ...extraOsmParks];
-    if (state.syncedAt) {
-      els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(state.syncedAt)} · 全港 ${state.carparks.length} 場`;
-    }
+    updateHeaderSyncSummary();
     if (seq === osmReqSeq) {
       renderCarparkCards();
       refreshVisibleWalkingRoutes();
@@ -822,15 +919,39 @@ async function triggerCardLiveFeeLookup(parkId, { forceRefresh = false } = {}) {
   }
 }
 
-async function runAiStrategyAnalysis() {
+function renderAiQuickPrompts() {
+  if (!els.aiQuickPrompts) return;
+  els.aiQuickPrompts.innerHTML = AI_QUICK_PROMPTS.map((qp) => {
+    const active = state.aiActivePromptId === qp.id;
+    return `
+      <button
+        type="button"
+        data-ai-prompt="${escapeHtml(qp.id)}"
+        class="skin-chip shrink-0 px-2.5 py-1 text-[11px] border transition ${
+          active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-semibold'
+        }"
+      >${escapeHtml(qp.label)}</button>
+    `;
+  }).join('');
+}
+
+async function runAiStrategyAnalysis(customQuestion = undefined) {
   if (!FEATURE_FLAGS.enableAiAdvisor) return;
+  if (customQuestion !== undefined) {
+    state.aiQuestion = String(customQuestion || '').trim();
+  }
   state.aiPanelOpen = true;
   state.aiLoading = true;
   els.aiAdvisorPanel.classList.remove('hidden');
-  els.aiSummaryText.textContent = '正在綜合即時空位、實測步程及時租優惠分析最佳泊車策略...';
+  renderAiQuickPrompts();
+  els.aiSummaryText.textContent = '正在綜合即時空位、路邊雷達咪錶、步程及時租優惠分析最佳策略...';
   els.aiDifficultyBadge.textContent = '分析中';
   els.aiDifficultyBadge.className =
     'skin-chip px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-slate-300';
+
+  if (FEATURE_FLAGS.enableStreetMeters && state.streetMeters.length === 0 && !state.metersLoading) {
+    await refreshNearbyStreetMeters();
+  }
 
   const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
   const arrivalLabel =
@@ -839,7 +960,7 @@ async function runAiStrategyAnalysis() {
       : '而家即時';
 
   const ranked = filterAndSortCarparks(
-    state.carparks,
+    getActiveCandidatePool(),
     state.destination.lat,
     state.destination.lon,
     state.radiusKm,
@@ -853,18 +974,11 @@ async function runAiStrategyAnalysis() {
     }
   );
 
-  // 同時觸發預留路邊咪錶接口（當 enableStreetMeters=false 時為零開銷空陣列）
-  await fetchNearbyMeteredClusters(
-    state.destination.lat,
-    state.destination.lon,
-    state.radiusKm,
-    { enabled: FEATURE_FLAGS.enableStreetMeters }
-  );
-
   const res = await requestParkingStrategyAnalysis({
     destination: state.destination.label,
     arrivalLabel,
-    rankedCarparks: ranked
+    rankedCarparks: ranked,
+    question: state.aiQuestion
   });
 
   state.aiLoading = false;
@@ -942,12 +1056,16 @@ function renderSkeletonCards() {
 }
 
 function renderCarparkCards() {
-  if (state.carparks.length === 0 && state.isSyncing) {
+  const pool = getActiveCandidatePool();
+  if (
+    pool.length === 0 &&
+    (state.isSyncing || (state.venueType === 'meter' && state.metersLoading))
+  ) {
     renderSkeletonCards();
     return;
   }
 
-  if (state.carparks.length === 0) {
+  if (state.carparks.length === 0 && state.streetMeters.length === 0) {
     els.resultSummaryText.textContent = '暫無車場資料';
     els.carparkList.innerHTML = '';
     return;
@@ -956,7 +1074,7 @@ function renderCarparkCards() {
   const activeSkin = getSkinMeta(state.activeSkinId);
   const { hourSlot } = getTargetPredictionDayAndSlot();
   const ranked = filterAndSortCarparks(
-    state.carparks,
+    pool,
     state.destination.lat,
     state.destination.lon,
     state.radiusKm,
@@ -978,7 +1096,17 @@ function renderCarparkCards() {
     state.arrivalMode === 'scheduled'
       ? ` · 預計 ${formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot)}`
       : '';
-  els.resultSummaryText.textContent = `${radiusLabel}內找到 ${ranked.length} 個停車場${modeHint}`;
+
+  const carparkCount = ranked.filter((p) => !p.isStreetMeter).length;
+  const meterCount = ranked.filter((p) => p.isStreetMeter).length;
+  const countSummary =
+    state.venueType === 'meter'
+      ? `${meterCount} 組路邊咪錶路段`
+      : state.venueType === 'carpark' || meterCount === 0
+        ? `${carparkCount} 個停車場`
+        : `${carparkCount} 個車場 + ${meterCount} 組路邊咪錶`;
+
+  els.resultSummaryText.textContent = `${radiusLabel}內找到 ${countSummary}${modeHint}`;
 
   if (ranked.length === 0) {
     const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
@@ -1137,8 +1265,22 @@ function renderCarparkCards() {
       const isFeeExpanded = state.expandedFeeParkIds.has(park.parkId);
       const inlineLiveDrawer = buildInlineLiveFeeDrawerHtml(park, feeSearchUrl);
 
-      const feeAndPrivilegeBlock =
-        effectiveHourly || effectivePrivilege
+      const feeAndPrivilegeBlock = park.isStreetMeter
+        ? `<div class="skin-subbox px-3 py-2.5 space-y-1.5 text-xs">
+             <div class="text-slate-200 leading-relaxed flex items-start gap-1.5">
+               <span class="mt-0.5 text-cyan-400 shrink-0">${ICONS.fee}</span>
+               <span><strong class="text-cyan-300">錶費：</strong>${escapeHtml(
+                 effectiveHourly
+               )}</span>
+             </div>
+             <div class="text-slate-300 leading-relaxed border-t border-white/10 pt-1.5 flex items-start gap-1.5">
+               <span class="mt-0.5 text-emerald-400 shrink-0">${ICONS.meter}</span>
+               <span><strong class="text-emerald-300">入錶易：</strong>${escapeHtml(
+                 effectivePrivilege
+               )}</span>
+             </div>
+           </div>`
+        : effectiveHourly || effectivePrivilege
           ? `<div class="skin-subbox px-3 py-2.5 space-y-1.5 text-xs">
                <div class="flex items-start justify-between gap-2">
                  <div class="text-slate-200 leading-relaxed flex items-start gap-1.5 min-w-0">
@@ -1242,11 +1384,13 @@ function renderCarparkCards() {
                     : ''
                 }
                 ${
-                  park.isMtrParkAndRide
-                    ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-rose-500/15 border border-rose-400/50 text-rose-200 text-[11px] font-bold">${ICONS.train}<span>泊車轉乘${park.mtrStation ? ` · ${escapeHtml(park.mtrStation)}` : ''}</span></span>`
-                    : park.mtrStation
-                      ? `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-1.5 py-0.5 text-sky-300 text-[11px] font-semibold">${ICONS.train}<span>${escapeHtml(park.mtrStation)}</span></span>`
-                      : ''
+                  park.isStreetMeter
+                    ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-cyan-500/15 border border-cyan-400/50 text-cyan-200 text-[11px] font-bold">${ICONS.meter}<span>新式咪錶 · 雷達實時</span></span>`
+                    : park.isMtrParkAndRide
+                      ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-rose-500/15 border border-rose-400/50 text-rose-200 text-[11px] font-bold">${ICONS.train}<span>泊車轉乘${park.mtrStation ? ` · ${escapeHtml(park.mtrStation)}` : ''}</span></span>`
+                      : park.mtrStation
+                        ? `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-1.5 py-0.5 text-sky-300 text-[11px] font-semibold">${ICONS.train}<span>${escapeHtml(park.mtrStation)}</span></span>`
+                        : ''
                 }
                 <h2 class="text-base font-extrabold text-white leading-snug break-words">${escapeHtml(park.name)}</h2>
               </div>
@@ -1380,8 +1524,8 @@ function renderCarparkCards() {
 
           ${difficultyNoteBanner}
 
-          <!-- Phase 2 歷史往績平均剩餘車位與滿座風險提示 -->
-          ${buildPredictionBannerHtml(park)}
+          <!-- Phase 2 歷史往績平均剩餘車位與滿座風險提示（路邊咪錶採用每分鐘雷達實時，免顯示車場歷史橫額） -->
+          ${park.isStreetMeter ? '' : buildPredictionBannerHtml(park)}
 
           <!-- 時租收費與免費泊車優惠 -->
           ${feeAndPrivilegeBlock}
@@ -1437,12 +1581,13 @@ async function syncParkingData({ forceRefreshInfo = false } = {}) {
     state.syncedAt = syncedAt;
 
     els.syncDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
-    els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(syncedAt)} · 全港 ${carparks.length} 場`;
+    updateHeaderSyncSummary();
     if (forceRefreshInfo) {
       clearPredictionCache();
     }
     renderCarparkCards();
     refreshVisiblePredictions();
+    refreshNearbyStreetMeters({ forceRefresh: forceRefreshInfo });
     refreshVisibleWalkingRoutes();
     refreshOsmSupplementalCarparks();
   } catch (err) {
@@ -1774,13 +1919,13 @@ function bindEvents() {
     await refreshVisiblePredictions();
   });
 
-  // Phase 3: AI 綜合泊車難度與策略分析按鈕事件
+  // Phase 3: AI 綜合泊車難度、策略分析與自然語言問答事件
   els.aiAnalyzeBtn.addEventListener('click', () => {
     if (state.aiPanelOpen) {
       state.aiPanelOpen = false;
       els.aiAdvisorPanel.classList.add('hidden');
     } else {
-      runAiStrategyAnalysis();
+      runAiStrategyAnalysis(state.aiQuestion);
     }
   });
 
@@ -1790,8 +1935,65 @@ function bindEvents() {
   });
 
   els.refreshAiBtn.addEventListener('click', () => {
-    runAiStrategyAnalysis();
+    runAiStrategyAnalysis(state.aiQuestion);
   });
+
+  if (els.aiQuickPrompts) {
+    els.aiQuickPrompts.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ai-prompt]');
+      if (!btn) return;
+      const pid = btn.getAttribute('data-ai-prompt');
+      const found = AI_QUICK_PROMPTS.find((p) => p.id === pid);
+      if (!found) return;
+      state.aiActivePromptId = found.id;
+      if (els.aiQuestionInput) {
+        els.aiQuestionInput.value = found.question;
+      }
+      runAiStrategyAnalysis(found.question);
+    });
+  }
+
+  if (els.aiAskForm) {
+    els.aiAskForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = els.aiQuestionInput?.value?.trim() || '';
+      state.aiActivePromptId = q ? 'custom' : 'overall';
+      runAiStrategyAnalysis(q);
+    });
+  }
+
+  if (els.toggleAiKeyCfgBtn && els.aiKeyCfgForm) {
+    els.toggleAiKeyCfgBtn.addEventListener('click', () => {
+      const hidden = els.aiKeyCfgForm.classList.contains('hidden');
+      if (hidden) {
+        const cfg = loadLocalAiConfig();
+        els.aiProviderSelect.value = cfg.provider;
+        els.aiModelInput.value = cfg.model;
+        els.aiApiKeyInput.value = cfg.apiKey;
+        els.aiKeyCfgForm.classList.remove('hidden');
+      } else {
+        els.aiKeyCfgForm.classList.add('hidden');
+      }
+    });
+
+    els.aiKeyCfgForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveLocalAiConfig({
+        provider: els.aiProviderSelect.value,
+        model: els.aiModelInput.value,
+        apiKey: els.aiApiKeyInput.value
+      });
+      els.aiKeyCfgForm.classList.add('hidden');
+      runAiStrategyAnalysis(state.aiQuestion);
+    });
+
+    els.clearAiKeyBtn?.addEventListener('click', () => {
+      saveLocalAiConfig({ provider: 'openrouter', apiKey: '', model: '' });
+      els.aiApiKeyInput.value = '';
+      els.aiKeyCfgForm.classList.add('hidden');
+      runAiStrategyAnalysis(state.aiQuestion);
+    });
+  }
 
   // 車場卡片內嵌「⚡ 即查時租/優惠」與「✏️ 自訂時租/優惠備註」事件代理
   els.carparkList.addEventListener('click', (e) => {
@@ -1896,6 +2098,7 @@ function initApp() {
   renderFavorites();
   renderEtaControls();
   renderControlTabs();
+  renderAiQuickPrompts();
   bindEvents();
   registerServiceWorker();
   syncParkingData();

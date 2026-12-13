@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v27';
+const CACHE_NAME = 'hk-parking-shell-v29';
 const APP_SHELL = [
   './',
   './index.html',
@@ -52,6 +52,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('kumi.systems') ||
     url.hostname.includes('jina.ai') ||
     url.hostname.includes('githubusercontent.com') ||
+    url.hostname.includes('openrouter.ai') ||
+    url.hostname.includes('deepseek.com') ||
     url.hostname.includes('supabase.co') ||
     url.pathname.includes('/api/')
   ) {

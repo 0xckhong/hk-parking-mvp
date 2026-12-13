@@ -265,6 +265,16 @@ export function evaluateCarparkDifficulty(park, customDiffMap = {}) {
     };
   }
 
+  if (park.isStreetMeter) {
+    return {
+      ...DIFFICULTY_LEVEL_META.easy,
+      scoreDelta: 3,
+      badgeText: '路邊直泊',
+      note: '',
+      source: 'meter'
+    };
+  }
+
   if (isOpenAirSurface) {
     return {
       ...DIFFICULTY_LEVEL_META.easy,

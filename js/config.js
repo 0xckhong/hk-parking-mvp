@@ -28,14 +28,20 @@ export const SUPABASE_PUBLIC_CONFIG = {
 };
 
 /**
- * Phase 3 選配擴展功能開關（乾淨預留架構接口）
- * - enableAiAdvisor: 啟用香港區可用 AI 泊車難度與策略分析面板（支援後端 /api/analyze 串接 Vertex AI asia-east2 或 OpenRouter/DeepSeek，未設定時優雅降級本地規則引擎）
- * - enableStreetMeters: 預留開關以便日後併入資料一線通「全港新式路邊咪錶即時空位」（見 js/meters.js）
+ * Phase 3 正式版功能開關
+ * - enableAiAdvisor: 啟用香港區可用 AI 泊車難度、策略分析及自然語言問答顧問（支援後端 /api/analyze 串接 Vertex AI asia-east2 或 OpenRouter/DeepSeek，亦支援前端自選 OpenRouter 及內置廣東話策略引擎）
+ * - enableStreetMeters: 啟用運輸署資料一線通「全港 18,000+ 新式路邊咪錶毫米波雷達即時空位」（見 js/meters.js）
  */
 export const FEATURE_FLAGS = {
   enableAiAdvisor: true,
-  enableStreetMeters: false
+  enableStreetMeters: true
 };
+
+export const VENUE_TYPE_OPTIONS = [
+  { id: 'all', label: '全部車位' },
+  { id: 'carpark', label: '停車場' },
+  { id: 'meter', label: '路邊咪錶' }
+];
 
 export const DEFAULT_FAVORITES = [
   { alias: '石硤尾 JCCAC', lat: 22.3346, lon: 114.1656 },

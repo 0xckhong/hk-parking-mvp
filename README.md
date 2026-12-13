@@ -18,10 +18,10 @@
 - **預設純 GitHub 滾動統計庫（零設定、免 API Key）**：透過 `.github/workflows/collect-vacancy.yml` 每 30 分鐘執行零依賴 Python 腳本 `scripts/collect_vacancy.py`，按香港時區（`Asia/Hong_Kong`）將全港車場「星期幾 × 48 個半小時時段」嘅滾動平均吉位與滿座機率寫入獨立 `parking-stats` 分支（採用單一 Commit 快照及 9 周滾動衰減，全港數據僅佔 ~200KB，永不膨脹 Repo 亦不影響 `main` 分支紀錄）。
 - **選配雙軌 Supabase 原始快照庫**：如需同時儲存 60 日逐筆原始時間軸紀錄，可按下方步驟設定 Supabase（SQL 內置 `cleanup_old_vacancy_snapshots(60)` 自動防爆 500MB 上限，並嚴格隔離 `SUPABASE_SERVICE_ROLE_KEY` 與前端唯讀 `SUPABASE_ANON_KEY`）。
 
-### Phase 3：按需卡片內嵌查價 + 香港區可用 AI 策略接口 + 路邊咪錶擴展架構
-- **卡片內一鍵即查時租／優惠（免跳出 App）**：[`js/liveFeeLookup.js`](./js/liveFeeLookup.js) 配合 Vercel Serverless [`api/parking-fee.js`](./api/parking-fee.js)（靜態環境自動降級為直連 CORS 檢索），喺卡片內即時展開政府隱藏詳細屬性（付款方式、EV 充電位、免泊寬限分鐘、電話）及網上最新時租／日夜泊摘要，並支援一鍵帶入備註保存。
-- **香港區可用 AI 泊車策略分析（[`api/analyze.js`](./api/analyze.js) + [`js/aiAdvisor.js`](./js/aiAdvisor.js)）**：避開香港無法前端直連 `ai.google.dev` 之限制，後端預留支援 **OpenRouter**、**DeepSeek** 及 **Google Cloud Vertex AI (`asia-east2` 香港節點)**，未設定金鑰時自動以內置香港泊車規則引擎生成即時首選＋後備策略。
-- **新式路邊咪錶擴展接口（[`js/meters.js`](./js/meters.js)）**：已預置運輸署資料一線通新式毫米波雷達咪錶分佈及每分鐘即時佔用 CSV 接口與解析器（由 `FEATURE_FLAGS.enableStreetMeters` 控制）。
+### Phase 3：新式路邊咪錶毫米波雷達即時空位 + 香港區可用互動式 AI 泊車顧問 + 卡片內嵌查價
+- **全港 18,000+ 新式路邊咪錶即時雷達空位（[`js/meters.js`](./js/meters.js)）**：正式接入運輸署「入錶易」全港錶位空間索引與每分鐘毫米波雷達即時佔用 CSV，自動按「街道＋路段」聚合成咪錶群組卡片（顯示 `吉錶/總錶位`、`$2/15分鐘` 折合 `$8/hr` 及最長泊車時限），支援「全部車位／停車場／路邊咪錶」一鍵篩選，並自動將高德／Google 導航座標鎖定至**離目的地最近嘅空置咪錶柱**！
+- **互動式 AI 泊車策略與自然語言問答顧問（[`js/aiAdvisor.js`](./js/aiAdvisor.js) + [`api/analyze.js`](./api/analyze.js)）**：避開香港無法直連 `ai.google.dev` 之限制，支援一鍵車主情境（`綜合首選`、`最平慳錢／咪錶`、`七人車／避開窄場`、`食飯行街泊3粒鐘`）及自由廣東話提問；同時兼容後端 Vercel Serverless（**OpenRouter / DeepSeek / Google Cloud Vertex AI `asia-east2` 香港節點**）、前端本機自選 OpenRouter/DeepSeek 金鑰及零金鑰內置多維度廣東話策略引擎。
+- **卡片內一鍵即查時租／優惠（免跳出 App）**：[`js/liveFeeLookup.js`](./js/liveFeeLookup.js) 配合 [`api/parking-fee.js`](./api/parking-fee.js)，喺卡片內即時展開政府詳細屬性及網上最新時租／車主闊窄短評。
 
 ---
 
