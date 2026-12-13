@@ -82,6 +82,11 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '經典極窄螺旋斜路，彎位貼牆零容錯，闊身車極易刮花呔鈴'
   },
   {
+    keywords: ['新翠商場', '新翠花園'],
+    level: 'hell',
+    note: '限高僅 1.7m 極矮兼舊式窄通道，SUV／七人車切勿駛入'
+  },
+  {
     keywords: ['總統商業大廈', '信和中心'],
     level: 'hell',
     note: '舊式商廈極窄通道／車升降機規格，大型車輛極難扭位'
@@ -134,9 +139,19 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '舊式商場多層通道與彎位較緊湊，且假日欽州街入口常大排長龍倒塞，大車入位需多扭幾手軚'
   },
   {
-    keywords: ['希慎廣場', '利園'],
+    keywords: ['新鴻基中心'],
     level: 'hard',
-    note: '限高1.9m，銅鑼灣鬧市出入口多行人及窄彎，高身車留意樓底'
+    note: '港灣道地庫入口限高僅 1.8m，高身七人車／SUV 切勿勉強駛入'
+  },
+  {
+    keywords: ['利園一期', '利園二期'],
+    level: 'caution',
+    note: '限高1.9m，蘭芳道／恩平道出入口多行人及車流，高身車留意樓底'
+  },
+  {
+    keywords: ['希慎廣場'],
+    level: 'caution',
+    note: '啓超道鬧市出入口多行人過路，場內車位較少，出入需耐心等候'
   },
   {
     keywords: ['海運大廈', '海港城海運'],
@@ -181,9 +196,9 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '西九新落成大型基建車場，車道極闊、指示清晰、車位寬敞'
   },
   {
-    keywords: ['圍方', 'PopCorn', 'YOHO MALL', '形點', '如心廣場'],
+    keywords: ['圍方', 'PopCorn', 'YOHO MALL', '形點', '如心廣場', '利園三期', 'THE SOUTHSIDE', '長江集團中心', '太古坊', '港島東中心', '中環廣場', '數碼港'],
     level: 'easy',
-    note: '現代大型商場車場規劃，樓底及車道闊度充裕，泊位友善'
+    note: '現代大型商廈／商場車場規劃，樓底及車道闊度充裕，大車泊位友善'
   },
   {
     keywords: ['朗豪坊'],

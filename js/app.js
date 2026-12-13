@@ -30,6 +30,7 @@ import {
   fetchMergedCarparks,
   searchHongKongLocations
 } from './api.js';
+import { HK_ISLAND_HUB_CANDIDATES } from './hkIslandData.js';
 import {
   getCurrentHktDayAndSlot,
   formatDayAndSlotLabel,
@@ -130,6 +131,7 @@ const els = {
   cancelSaveFavBtn: document.getElementById('cancelSaveFavBtn'),
 
   favoritesContainer: document.getElementById('favoritesContainer'),
+  hkIslandZonesContainer: document.getElementById('hkIslandZonesContainer'),
   restorePresetsBtn: document.getElementById('restorePresetsBtn'),
   activeDestName: document.getElementById('activeDestName'),
   activeDestCoords: document.getElementById('activeDestCoords'),
@@ -332,6 +334,7 @@ function selectSkin(skinId) {
   state.activeSkinId = skin.id;
   renderSkinSwitcher();
   renderFavorites();
+  renderHkIslandZoneChips();
   renderControlTabs();
   renderEtaControls();
   renderAiQuickPrompts();
@@ -348,6 +351,7 @@ function setDestination({ label, lat, lon, source = 'manual' }, promptSaveHint =
   saveLastDestination(state.destination);
   renderActiveDestination();
   renderFavorites();
+  renderHkIslandZoneChips();
   renderCarparkCards();
   refreshVisiblePredictions();
   refreshNearbyStreetMeters();
@@ -366,6 +370,47 @@ function renderActiveDestination() {
   const { label, lat, lon } = state.destination;
   els.activeDestName.textContent = label;
   els.activeDestCoords.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+function renderHkIslandZoneChips() {
+  if (!els.hkIslandZonesContainer) return;
+  const shortLabels = [
+    { label: '中環 (ifc一二期/置地)', hubIdx: 1 },
+    { label: '銅鑼灣 (希慎/利園1-3期)', hubIdx: 0 },
+    { label: '金鐘／灣仔會展', hubIdx: 2 },
+    { label: '太古／太古坊', hubIdx: 3 },
+    { label: '北角 (北角匯1-3期)', hubIdx: 4 },
+    { label: '上環／西環', hubIdx: 5 },
+    { label: '黃竹坑／香港仔／數碼港', hubIdx: 6 },
+    { label: '赤柱／淺水灣', hubIdx: 7 }
+  ];
+
+  els.hkIslandZonesContainer.innerHTML = '';
+  shortLabels.forEach((item) => {
+    const hub = HK_ISLAND_HUB_CANDIDATES[item.hubIdx];
+    if (!hub) return;
+    const isActive =
+      Math.abs(hub.lat - state.destination.lat) < 0.0005 &&
+      Math.abs(hub.lon - state.destination.lon) < 0.0005;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `skin-chip shrink-0 px-2.5 py-1.5 text-xs border transition ${
+      isActive ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-semibold'
+    }`;
+    btn.textContent = item.label;
+    btn.addEventListener('click', () => {
+      showFeedback('');
+      els.searchCandidatesBox.classList.add('hidden');
+      setDestination({
+        label: item.label.split(' ')[0],
+        lat: hub.lat,
+        lon: hub.lon,
+        source: 'hk-island-zone'
+      });
+    });
+    els.hkIslandZonesContainer.appendChild(btn);
+  });
 }
 
 function renderFavorites() {
@@ -2100,6 +2145,7 @@ function initApp() {
   renderSkinSwitcher();
   renderActiveDestination();
   renderFavorites();
+  renderHkIslandZoneChips();
   renderEtaControls();
   renderControlTabs();
   renderAiQuickPrompts();

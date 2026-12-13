@@ -13,6 +13,10 @@ import {
   KNOWN_PUBLIC_CARPARK_CAPACITIES
 } from './mallData.js';
 import { MTR_STATION_CARPARKS } from './mtrData.js';
+import {
+  CURATED_HK_ISLAND_CARPARKS,
+  HK_ISLAND_HUB_CANDIDATES
+} from './hkIslandData.js';
 
 let cachedInfoList = null;
 let cachedTdRemarkMap = null;
@@ -401,9 +405,10 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     });
   }
 
-  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 熱門商場收費優惠庫與政府車場進行智能配對及補漏
+  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫與政府車場進行智能配對及補漏
   const ALL_CURATED_CARPARKS = [
     ...MTR_STATION_CARPARKS,
+    ...CURATED_HK_ISLAND_CARPARKS,
     ...CURATED_HK_MALL_CARPARKS
   ];
 
@@ -455,6 +460,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       const alreadySplit = merged.some((g) => g.name === mall.name);
       if (alreadySplit) continue;
     }
+    const maxMatchDistKm = Array.isArray(mall.excludeGovKeywords) ? 0.35 : 0.55;
     const matchedGovParks = merged.filter((govPark) => {
       const distKm = calculateHaversineKm(
         mall.latitude,
@@ -462,8 +468,14 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         govPark.latitude,
         govPark.longitude
       );
-      if (distKm > 0.55) return false;
+      if (distKm > maxMatchDistKm) return false;
       const govNameLower = govPark.name.toLowerCase();
+      if (
+        Array.isArray(mall.excludeGovKeywords) &&
+        mall.excludeGovKeywords.some((kw) => govNameLower.includes(String(kw).toLowerCase()))
+      ) {
+        return false;
+      }
       return mall.aliases.some((al) => {
         const alLower = al.toLowerCase();
         if (!govNameLower.includes(alLower)) return false;
@@ -485,6 +497,10 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         ];
         if (mall.mtrStation && !matchedGovPark.mtrStation) {
           matchedGovPark.mtrStation = mall.mtrStation;
+        }
+        // 當精準一對一配對港島獨立車場時，採用標明「車道入口街道及防混淆提示」嘅詳細地址取代政府簡略地址
+        if (matchedGovParks.length === 1 && mall.parkId.startsWith('hki-') && mall.displayAddress) {
+          matchedGovPark.displayAddress = mall.displayAddress;
         }
         if (mall.isMtrParkAndRide) {
           matchedGovPark.isMtrParkAndRide = true;
@@ -579,16 +595,32 @@ export async function searchHongKongLocations(query) {
   const cleanQuery = String(query || '').trim();
   if (!cleanQuery) return [];
 
-  // 優先檢查是否精準搜尋本機收錄嘅特定分區車場（例如「圓方北」、「圓方南」等 OSM 未必細分嘅入口）
   const qLower = cleanQuery.toLowerCase();
-  const exactLocalMatches = [...MTR_STATION_CARPARKS, ...CURATED_HK_MALL_CARPARKS].filter(
-    (item) =>
-      item.splitFromGovMatch &&
-      (item.name.toLowerCase().includes(qLower) ||
-        (item.aliases || []).some((a) => a.toLowerCase() === qLower))
-  );
-  if (exactLocalMatches.length === 1) {
-    const m = exactLocalMatches[0];
+
+  // 1. 若用戶搜尋「港島」/「港島區」/「香港島」，直接返回港島 8 大核心泊車分區供點選（避免 OSM 定位去郊野公園山頂導致 0 車場）
+  if (
+    ['港島', '港島區', '香港島', 'hk island', 'hong kong island'].includes(qLower)
+  ) {
+    return HK_ISLAND_HUB_CANDIDATES.slice(0, 8);
+  }
+
+  // 2. 優先檢查是否搜尋本機精細拆分嘅多期／南北／港島獨立車場（如「利園」、「會展」、「ifc」、「北角匯」、「數碼港」、「圓方南」等）
+  const allCurated = [
+    ...CURATED_HK_ISLAND_CARPARKS,
+    ...MTR_STATION_CARPARKS,
+    ...CURATED_HK_MALL_CARPARKS
+  ];
+  const curatedMatches = allCurated.filter((item) => {
+    const nameLow = item.name.toLowerCase();
+    if (nameLow.includes(qLower)) return true;
+    return (item.aliases || []).some((a) => {
+      const aLow = a.toLowerCase();
+      return aLow === qLower || (qLower.length >= 2 && aLow.includes(qLower));
+    });
+  });
+
+  if (curatedMatches.length === 1 && (curatedMatches[0].splitFromGovMatch || curatedMatches[0].parkId.startsWith('hki-'))) {
+    const m = curatedMatches[0];
     return [
       {
         name: m.name,
@@ -597,6 +629,15 @@ export async function searchHongKongLocations(query) {
         lon: m.longitude
       }
     ];
+  }
+
+  if (curatedMatches.length >= 2 && curatedMatches.length <= 5) {
+    return curatedMatches.map((m) => ({
+      name: m.name,
+      displayName: m.displayAddress,
+      lat: m.latitude,
+      lon: m.longitude
+    }));
   }
 
   const params = new URLSearchParams({
