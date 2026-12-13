@@ -238,10 +238,10 @@ export function detectMobilePlatform() {
 export function buildAmapNativeUrl(lat, lon, name, platform = detectMobilePlatform()) {
   const safeName = encodeURIComponent(name || '目的地停車場');
   if (platform === 'ios') {
-    return `iosamap://navi?sourceApplication=hk-parking-mvp&poiname=${safeName}&lat=${lat}&lon=${lon}&dev=1&style=0`;
+    return `iosamap://path?sourceApplication=hk-parking-mvp&dlat=${lat}&dlon=${lon}&dname=${safeName}&dev=1&t=0`;
   }
   if (platform === 'android') {
-    return `androidamap://navi?sourceApplication=hk-parking-mvp&poiname=${safeName}&lat=${lat}&lon=${lon}&dev=1&style=0`;
+    return `androidamap://route/plan?sourceApplication=hk-parking-mvp&dlat=${lat}&dlon=${lon}&dname=${safeName}&dev=1&t=0`;
   }
   return null;
 }
