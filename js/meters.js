@@ -499,6 +499,8 @@ export async function fetchNearbyMeteredClusters(
       isOpenAirHeight: true,
       totalSpaces: grp.totalSpaces,
       lastUpdate: latestUpdate,
+      meterHourlyHkd: hourlyEquivalent,
+      meterOperatingCode: grp.operatingCode,
       hourlyRateText: `路邊咪錶 $${grp.paymentUnitHkd} / ${grp.timeUnitMins}分鐘（折合 $${hourlyEquivalent}/hr）｜${maxHoursText}`,
       privilegeText: '支援「入錶易 HKeMeter」App 八達通／轉數快／信用卡繳費及遙距續錶；夜間或指定公眾假期收費時段外免費泊車',
       extraDetails: {

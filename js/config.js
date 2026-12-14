@@ -61,7 +61,8 @@ export const DEFAULT_RADIUS_KM = 1.0;
 export const SORT_OPTIONS = [
   { id: 'smart', label: '綜合推薦' },
   { id: 'distance', label: '最近距離' },
-  { id: 'vacancy', label: '最多吉位' }
+  { id: 'vacancy', label: '最多吉位' },
+  { id: 'cheapest', label: '最平收費' }
 ];
 
 export const WEEKDAY_OPTIONS = [

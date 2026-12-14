@@ -364,6 +364,9 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     const vacancyEval = evaluatePrivateCarVacancy(openingStatus, pcRecord);
 
     let hourlyRateText = parseOfficialFeeText(info.privateCar);
+    const rawHourlyCharges = Array.isArray(info?.privateCar?.hourlyCharges)
+      ? info.privateCar.hourlyCharges
+      : null;
     const privilegeText = parseOfficialPrivilegeText(info.privateCar);
     const openingHoursText = parseOfficialOpeningHoursText(info.openingHours);
     const extraDetails = parseExtraCarparkDetails(info);
@@ -372,15 +375,16 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       hourlyRateText = tdExtra.feeText;
     }
     const parkName = info.name || '未命名停車場';
+    const knownCap = KNOWN_PUBLIC_CARPARK_CAPACITIES.find((k) =>
+      parkName.includes(k.match)
+    );
     let resolvedTotalSpaces = extraDetails.totalSpaces || tdExtra?.spaces || null;
-    if (!resolvedTotalSpaces) {
-      const knownCap = KNOWN_PUBLIC_CARPARK_CAPACITIES.find((k) =>
-        parkName.includes(k.match)
-      );
-      if (knownCap) {
-        resolvedTotalSpaces = knownCap.totalSpaces;
-        extraDetails.totalSpaces = knownCap.totalSpaces;
-      }
+    if (!resolvedTotalSpaces && knownCap?.totalSpaces) {
+      resolvedTotalSpaces = knownCap.totalSpaces;
+      extraDetails.totalSpaces = knownCap.totalSpaces;
+    }
+    if (!hourlyRateText && knownCap?.hourlyRateText) {
+      hourlyRateText = knownCap.hourlyRateText;
     }
 
     merged.push({
@@ -398,6 +402,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       totalSpaces: resolvedTotalSpaces,
       lastUpdate: pcRecord?.lastupdate || null,
       hourlyRateText,
+      rawHourlyCharges,
       privilegeText,
       extraDetails,
       isCuratedSupplement: false,

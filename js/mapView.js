@@ -228,22 +228,26 @@ function updateSearchAreaButtonVisibility() {
   }
 }
 
-function buildPinText(park, isTopPick) {
-  const { vacancyEval } = park;
+function buildPinText(park, isTopPick, sortBy = 'smart') {
+  const { vacancyEval, feeEval } = park;
   const prefix = isTopPick ? '★ ' : park.isStreetMeter ? '錶 ' : 'P ';
   const raw = vacancyEval?.rawVacancy;
 
+  let vacShort = '開放';
   if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
-    if (raw === 0) return `${prefix}滿`;
-    return `${prefix}${raw}`;
+    vacShort = raw === 0 ? '滿' : `${raw}`;
+  } else if (vacancyEval?.tone === 'red' || vacancyEval?.tone === 'closed') {
+    vacShort = vacancyEval.mainValue === '暫停' ? '停' : '滿';
+  } else if (vacancyEval?.mainValue === '有位') {
+    vacShort = '有位';
   }
-  if (vacancyEval?.tone === 'red') {
-    return `${prefix}${vacancyEval.mainValue === '暫停' ? '停' : '滿'}`;
+
+  if (sortBy === 'cheapest' && feeEval?.hasKnownFee) {
+    const star = isTopPick ? '★ ' : '';
+    return `${star}${feeEval.shortPriceText} · ${vacShort}`;
   }
-  if (vacancyEval?.mainValue === '有位') {
-    return `${prefix}有位`;
-  }
-  return `${prefix}開放`;
+
+  return `${prefix}${vacShort}`;
 }
 
 function getPinToneClass(park, isTopPick) {
@@ -296,15 +300,22 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
 
   const feeSummary = park.hourlyRateText
     ? park.hourlyRateText.slice(0, 56) + (park.hourlyRateText.length > 56 ? '…' : '')
-    : park.isStreetMeter
-      ? '$2 / 15分鐘（折合 $8/hr）'
-      : '';
+    : park.feeEval?.hasKnownFee
+      ? park.feeEval.badgeText
+      : park.isStreetMeter
+        ? '$4 / 15分鐘（折合 $16/hr）'
+        : '';
+
+  const topCrownText =
+    isTopPick && park.isCheapestPick
+      ? `最平 ${park.feeEval?.shortPriceText || ''}`.trim()
+      : '首選';
 
   return `
     <div class="hk-map-popup">
       <div class="hk-map-popup__head">
         <div class="hk-map-popup__title-wrap">
-          ${isTopPick ? '<span class="hk-map-popup__crown">首選</span>' : ''}
+          ${isTopPick ? `<span class="hk-map-popup__crown">${escapeHtml(topCrownText)}</span>` : ''}
           <span class="hk-map-popup__title">${escapeHtml(park.name)}</span>
         </div>
         <span class="hk-map-popup__vac hk-map-popup__vac--${escapeHtml(
@@ -615,9 +626,11 @@ export function updateParkingMapMarkers({
     if (!Number.isFinite(park.latitude) || !Number.isFinite(park.longitude)) return;
 
     const isTopPick =
-      (sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
-      Boolean(park.isTopPick);
-    const pinText = buildPinText(park, isTopPick);
+      sortBy === 'cheapest'
+        ? Boolean(park.isCheapestPick)
+        : (sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
+          Boolean(park.isTopPick);
+    const pinText = buildPinText(park, isTopPick, sortBy);
     const toneClass = getPinToneClass(park, isTopPick);
 
     const icon = L.divIcon({

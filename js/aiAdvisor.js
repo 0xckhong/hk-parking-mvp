@@ -143,21 +143,31 @@ export function generateLocalStrategySummary({
 
   // 情境 1：問最平 / 慳錢 / 咪錶 / 幾錢
   if (/平|抵|慳|幾錢|收費|咪錶|轉乘/.test(q)) {
+    const resolveEffectivePrice = (p) =>
+      p.feeEval?.hasKnownFee ? p.feeEval.hourlyHkd : extractFirstHourlyNumber(p.hourlyRateText);
+
     const bestMeter = meterOpen[0] || null;
     const pricedParks = openList
-      .map((p) => ({ park: p, price: extractFirstHourlyNumber(p.hourlyRateText) }))
+      .map((p) => ({ park: p, price: resolveEffectivePrice(p) }))
       .filter((x) => x.price !== null)
       .sort((a, b) => a.price - b.price || a.park.walkMinutes - b.park.walkMinutes);
 
-    const cheapestCarpark = pricedParks.find((x) => !x.park.isStreetMeter)?.park || offStreetOpen[0];
-    const cheapestPrice = pricedParks.find((x) => !x.park.isStreetMeter)?.price;
+    const cheapestCarparkEntry = pricedParks.find((x) => !x.park.isStreetMeter);
+    const cheapestCarpark = cheapestCarparkEntry?.park || offStreetOpen[0];
+    const cheapestPrice = cheapestCarparkEntry?.price;
     const pnrPark = openList.find((p) => p.isMtrParkAndRide);
 
     const lines = [];
     if (bestMeter) {
-      const meterPrice = extractFirstHourlyNumber(bestMeter.hourlyRateText);
+      const meterPrice = resolveEffectivePrice(bestMeter);
+      const meterFeeDesc =
+        meterPrice === 0
+          ? '該時段免入錶 ($0/hr)'
+          : meterPrice
+            ? `折合 $${meterPrice}/hr`
+            : '按每15分鐘計費';
       lines.push(
-        `• 路邊最平首選：「${bestMeter.name}」（${formatVacancyBrief(bestMeter)}，步程約 ${bestMeter.walkMinutes} 分鐘），${meterPrice ? `折合 $${meterPrice}/hr` : '按每15分鐘計費'}（支援入錶易遙距續錶，指定收費時段外免費）。`
+        `• 路邊最平首選：「${bestMeter.name}」（${formatVacancyBrief(bestMeter)}，步程約 ${bestMeter.walkMinutes} 分鐘），${meterFeeDesc}（支援入錶易遙距續錶）。`
       );
     }
     if (cheapestCarpark) {

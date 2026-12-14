@@ -534,7 +534,7 @@ function renderControlTabs() {
     const active = state.sortBy === opt.id;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `min-h-[38px] text-xs border transition ${
+    btn.className = `min-h-[38px] px-1 text-xs border transition whitespace-nowrap ${
       active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
     }`;
     btn.textContent = opt.label;
@@ -689,6 +689,7 @@ async function refreshVisibleWalkingRoutes() {
   const seq = ++walkingReqSeq;
   const { lat, lon, label } = state.destination;
 
+  const targetDaySlot = getTargetPredictionDayAndSlot();
   const nearbyCandidates = filterAndSortCarparks(
     pool,
     lat,
@@ -698,9 +699,12 @@ async function refreshVisibleWalkingRoutes() {
     label,
     {
       arrivalMode: state.arrivalMode,
-      hourSlot: getTargetPredictionDayAndSlot().hourSlot,
+      dayOfWeek: targetDaySlot.dayOfWeek,
+      hourSlot: targetDaySlot.hourSlot,
       predictionsMap: state.predictionsMap,
-      customDifficultyMap: state.customDifficultyMap
+      customDifficultyMap: state.customDifficultyMap,
+      customFeeNotes: state.customFeeNotes,
+      getCachedFeeFn: getCachedLiveFeeResult
     }
   );
 
@@ -1021,9 +1025,12 @@ async function runAiStrategyAnalysis(customQuestion = undefined) {
     state.destination.label,
     {
       arrivalMode: state.arrivalMode,
+      dayOfWeek,
       hourSlot,
       predictionsMap: state.predictionsMap,
-      customDifficultyMap: state.customDifficultyMap
+      customDifficultyMap: state.customDifficultyMap,
+      customFeeNotes: state.customFeeNotes,
+      getCachedFeeFn: getCachedLiveFeeResult
     }
   );
 
@@ -1127,7 +1134,7 @@ function renderCarparkCards() {
   }
 
   const activeSkin = getSkinMeta(state.activeSkinId);
-  const { hourSlot } = getTargetPredictionDayAndSlot();
+  const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
   const ranked = filterAndSortCarparks(
     pool,
     state.destination.lat,
@@ -1137,9 +1144,12 @@ function renderCarparkCards() {
     state.destination.label,
     {
       arrivalMode: state.arrivalMode,
+      dayOfWeek,
       hourSlot,
       predictionsMap: state.predictionsMap,
-      customDifficultyMap: state.customDifficultyMap
+      customDifficultyMap: state.customDifficultyMap,
+      customFeeNotes: state.customFeeNotes,
+      getCachedFeeFn: getCachedLiveFeeResult
     }
   );
 
@@ -1203,9 +1213,13 @@ function renderCarparkCards() {
     .map((park, index) => {
       const { vacancyEval } = park;
       const styles = getBadgeClasses(vacancyEval.tone);
+      const showCheapestTopPick =
+        state.sortBy === 'cheapest' && Boolean(park.isCheapestPick);
       const showTopRecommendation =
-        (state.sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
-        park.isTopPick;
+        state.sortBy === 'cheapest'
+          ? false
+          : (state.sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
+            park.isTopPick;
 
       const amapUrl = buildAmapUrl(park.latitude, park.longitude, park.name);
       const amapNativeUrl = buildAmapNativeUrl(park.latitude, park.longitude, park.name);
@@ -1411,21 +1425,29 @@ function renderCarparkCards() {
              </div>`;
 
       return `
-        <article id="park-card-${escapeHtml(park.parkId)}" class="skin-card ${showTopRecommendation ? 'skin-card--top' : ''} p-4 space-y-3">
+        <article id="park-card-${escapeHtml(park.parkId)}" class="skin-card ${showTopRecommendation || showCheapestTopPick ? 'skin-card--top' : ''} p-4 space-y-3">
           ${
-            showTopRecommendation || park.isDestinationMatch
+            showTopRecommendation || showCheapestTopPick || park.isDestinationMatch
               ? `<div class="flex items-center justify-between gap-2 flex-wrap">
                    <div class="flex items-center gap-1.5 flex-wrap">
                      ${
-                       showTopRecommendation
+                       showCheapestTopPick
                          ? `<span class="skin-top-pill inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-extrabold tracking-wide">
-                              ${
-                                activeSkin.id === 'industrial'
-                                  ? '<span class="skin-num">01 //</span><span>首選推薦</span>'
-                                  : `${ICONS.crown}<span>首選推薦</span>`
-                              }
+                              ${ICONS.fee}<span class="skin-num">最平首選 · ${escapeHtml(
+                                park.feeEval?.isFreePeriod
+                                  ? '免入錶 $0'
+                                  : `$${park.feeEval?.hourlyHkd}/hr`
+                              )}</span>
                             </span>`
-                         : ''
+                         : showTopRecommendation
+                           ? `<span class="skin-top-pill inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-extrabold tracking-wide">
+                                ${
+                                  activeSkin.id === 'industrial'
+                                    ? '<span class="skin-num">01 //</span><span>首選推薦</span>'
+                                    : `${ICONS.crown}<span>首選推薦</span>`
+                                }
+                              </span>`
+                           : ''
                      }
                      ${
                        park.isDestinationMatch
@@ -1436,9 +1458,11 @@ function renderCarparkCards() {
                      }
                    </div>
                    <span class="text-[11px] font-semibold" style="color: var(--skin-accent)">${
-                     park.isDestinationMatch
-                       ? '直達目的地車場'
-                       : '綜合評分最高 · 車位與步程最平衡'
+                     showCheapestTopPick
+                       ? '範圍內現時可泊收費最抵'
+                       : park.isDestinationMatch
+                         ? '直達目的地車場'
+                         : '綜合評分最高 · 車位與步程最平衡'
                    }</span>
                  </div>`
               : ''
@@ -1586,6 +1610,23 @@ function renderCarparkCards() {
               ${ICONS.pin}
               <span class="skin-num">直線 ${escapeHtml(straightDistText)} · 地圖</span>
             </button>
+            ${
+              park.feeEval?.hasKnownFee
+                ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 border font-bold skin-num ${
+                    park.feeEval.isFreePeriod
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : state.sortBy === 'cheapest'
+                        ? 'bg-amber-500/15 border-amber-400/55 text-amber-200'
+                        : 'skin-subbox text-amber-200/90'
+                  }">${ICONS.fee}<span>${escapeHtml(park.feeEval.badgeText)}</span></span>`
+                : state.sortBy === 'cheapest' && !park.isStreetMeter
+                  ? `<button type="button" data-lookup-fee="${escapeHtml(
+                      park.parkId
+                    )}" class="skin-chip skin-subbox inline-flex items-center gap-1 px-2 py-0.5 text-slate-400 hover:text-amber-200 hover:border-amber-400/50 transition">${
+                      ICONS.fee
+                    }<span>未標示時租 · 即查 ↻</span></button>`
+                  : ''
+            }
             ${difficultyTag}
             ${hoursTag}
             ${heightTag}

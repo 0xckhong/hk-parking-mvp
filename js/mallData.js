@@ -1026,17 +1026,61 @@ export const CURATED_HK_MALL_CARPARKS = [
  * （用於當 data.gov.hk info.privateCar.space 欄位留空或為 0 時作精準補漏）
  */
 export const KNOWN_PUBLIC_CARPARK_CAPACITIES = [
-  { match: '長沙灣政府合署', totalSpaces: 250 },
-  { match: '林士街停車場', totalSpaces: 848 },
-  { match: '天星停車場', totalSpaces: 422 },
-  { match: '大會堂停車場', totalSpaces: 170 },
-  { match: '天后停車場', totalSpaces: 424 },
-  { match: '筲箕灣停車場', totalSpaces: 393 },
-  { match: '香港仔停車場', totalSpaces: 268 },
-  { match: '堅尼地城停車場', totalSpaces: 222 },
-  { match: '雙鳳街停車場', totalSpaces: 264 },
-  { match: '葵芳停車場', totalSpaces: 543 },
-  { match: '荃灣停車場', totalSpaces: 545 },
+  {
+    match: '長沙灣政府合署',
+    totalSpaces: 250,
+    hourlyRateText: '一至五 07:00-12:00 $30/hr・12:00-19:00 $40/hr｜六日及假期日間 $30/hr｜19:00-07:00 $24/hr｜夜泊約 $50'
+  },
+  {
+    match: '林士街停車場',
+    totalSpaces: 848,
+    hourlyRateText: '07:00-23:00 $26/hr｜23:00-07:00 $20/hr｜夜泊 $80 (19:00-07:00)'
+  },
+  {
+    match: '天星停車場',
+    totalSpaces: 422,
+    hourlyRateText: '07:00-19:00 $26/hr｜19:00-07:00 $20/hr｜夜泊 $80 (19:00-07:00)'
+  },
+  {
+    match: '大會堂停車場',
+    totalSpaces: 170,
+    hourlyRateText: '07:00-19:00 $26/hr｜19:00-07:00 $20/hr｜夜泊 $80 (19:00-07:00)'
+  },
+  {
+    match: '天后停車場',
+    totalSpaces: 424,
+    hourlyRateText: '07:00-23:00 $24/hr｜23:00-07:00 $19/hr｜日泊 $135 (07:00-19:00)'
+  },
+  {
+    match: '筲箕灣停車場',
+    totalSpaces: 393,
+    hourlyRateText: '07:00-23:00 $16/hr｜23:00-07:00 $14/hr'
+  },
+  {
+    match: '香港仔停車場',
+    totalSpaces: 268,
+    hourlyRateText: '07:00-23:00 $20/hr｜23:00-07:00 $18/hr'
+  },
+  {
+    match: '堅尼地城停車場',
+    totalSpaces: 222,
+    hourlyRateText: '全日劃一 $16/hr'
+  },
+  {
+    match: '雙鳳街停車場',
+    totalSpaces: 264,
+    hourlyRateText: '07:00-23:00 $16/hr｜23:00-07:00 $14/hr'
+  },
+  {
+    match: '葵芳停車場',
+    totalSpaces: 543,
+    hourlyRateText: '07:00-23:00 $18/hr｜23:00-07:00 $15/hr｜夜泊 $70 (19:00-07:00)'
+  },
+  {
+    match: '荃灣停車場',
+    totalSpaces: 545,
+    hourlyRateText: '07:00-23:00 $21/hr｜23:00-07:00 $17/hr｜夜泊 $75 (19:00-07:00)'
+  },
   { match: '高鐵香港段西九龍站', totalSpaces: 495 },
   { match: '香港西九龍站', totalSpaces: 495 },
   { match: '香港站停車場', totalSpaces: 293 },
@@ -1048,7 +1092,15 @@ export const KNOWN_PUBLIC_CARPARK_CAPACITIES = [
   { match: '海洋公園站', totalSpaces: 71 },
   { match: '寶石湖邨', totalSpaces: 155 },
   { match: '夏慤道', totalSpaces: 145 },
-  { match: '戲曲中心停車場', totalSpaces: 96 },
-  { match: '海富停車場', totalSpaces: 280 },
+  {
+    match: '戲曲中心停車場',
+    totalSpaces: 96,
+    hourlyRateText: '一至五 $28/hr｜六日及假期 $32/hr｜夜泊 $80–$100 (19:00-07:00)'
+  },
+  {
+    match: '海富停車場',
+    totalSpaces: 280,
+    hourlyRateText: '一至五約 $26–$28/hr｜六日及假期約 $28–$30/hr'
+  },
   { match: '希慎廣場', totalSpaces: 200 }
 ];
