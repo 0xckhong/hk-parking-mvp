@@ -43,14 +43,14 @@ def get_github_token() -> str:
     return ""
 
 
-def fetch_latest_run() -> dict | None:
-    req = urllib.request.Request(
-        RUNS_URL,
-        headers={
-            "User-Agent": "hk-parking-mvp-watchdog/1.0",
-            "Accept": "application/vnd.github+json",
-        },
-    )
+def fetch_latest_run(token: str = "") -> dict | None:
+    headers = {
+        "User-Agent": "hk-parking-mvp-watchdog/1.0",
+        "Accept": "application/vnd.github+json",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(RUNS_URL, headers=headers)
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     runs = data.get("workflow_runs") or []
@@ -82,7 +82,8 @@ def main() -> int:
     parser.add_argument("--force", action="store_true", help="Trigger dispatch regardless of last run age.")
     args = parser.parse_args()
 
-    latest = fetch_latest_run()
+    token = get_github_token()
+    latest = fetch_latest_run(token)
     age_min = None
     if latest:
         status = latest.get("status")
@@ -101,7 +102,6 @@ def main() -> int:
                 )
                 return 0
 
-    token = get_github_token()
     if not token:
         print("[ERROR] No GitHub token found in GITHUB_TOKEN or macOS Keychain.", file=sys.stderr)
         return 1
