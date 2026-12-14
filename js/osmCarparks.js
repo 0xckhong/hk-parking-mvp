@@ -12,8 +12,8 @@ import { NOMINATIM_SEARCH_URL } from './config.js';
 import { calculateHaversineKm } from './scoring.js';
 
 const OVERPASS_ENDPOINTS = [
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass-api.de/api/interpreter'
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter'
 ];
 
 // 以約 1.1km 網格快取已探索區域，避免重複請求
@@ -118,8 +118,12 @@ export async function discoverNearbyOsmCarparks(destLat, destLon, existingCarpar
   if (!queriedGridSet.has(gridKey)) {
     queriedGridSet.add(gridKey);
 
-    // 1. 先跑極速 Nominatim 邊界「停車場」搜尋 (~250ms 穩定返回)
-    const nomItems = await queryNominatimNearbyCarparks(lat, lon);
+    // 1. 雙軌並行：同時跑 Nominatim 邊界「停車場」搜尋 + Overpass 1.3km 內所有帶名 `amenity=parking`（捕獲大廈／屋苑名不含「停車場」三字嘅漏網車場）
+    const overpassQl = `[out:json][timeout:5];(node["amenity"="parking"]["name"](around:1300,${lat.toFixed(5)},${lon.toFixed(5)});way["amenity"="parking"]["name"](around:1300,${lat.toFixed(5)},${lon.toFixed(5)}););out center tags;`;
+    const [nomItems, data] = await Promise.all([
+      queryNominatimNearbyCarparks(lat, lon),
+      queryOverpass(overpassQl, 5500)
+    ]);
     for (const item of nomItems) {
       const elLat = Number(item?.lat);
       const elLon = Number(item?.lon);
@@ -176,10 +180,6 @@ export async function discoverNearbyOsmCarparks(destLat, destLon, existingCarpar
       });
     }
 
-    // 2. 如 Nominatim 未找到額外結果，再後備嘗試輕量 Overpass 節點查詢
-    const overpassQl = `[out:json][timeout:4];(node["amenity"="parking"]["name"](around:1000,${lat.toFixed(5)},${lon.toFixed(5)});way["amenity"="parking"]["name"](around:1000,${lat.toFixed(5)},${lon.toFixed(5)}););out center tags;`;
-
-    const data = nomItems.length >= 3 ? null : await queryOverpass(overpassQl, 4500);
     const elements = Array.isArray(data?.elements) ? data.elements : [];
 
     for (const el of elements) {

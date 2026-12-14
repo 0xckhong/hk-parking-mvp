@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v43';
+const CACHE_NAME = 'hk-parking-shell-v45';
 const APP_SHELL = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const APP_SHELL = [
   './js/hkIslandData.js',
   './js/mallData.js',
   './js/hotelData.js',
+  './js/hkExtraCarparksData.js',
   './js/difficultyData.js',
   './js/storage.js',
   './js/walking.js',

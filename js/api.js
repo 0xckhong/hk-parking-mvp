@@ -18,6 +18,7 @@ import {
   HK_ISLAND_HUB_CANDIDATES
 } from './hkIslandData.js';
 import { CURATED_HK_HOTEL_CARPARKS } from './hotelData.js';
+import { CURATED_HK_EXTRA_CARPARKS } from './hkExtraCarparksData.js';
 
 let cachedInfoList = null;
 let cachedTdRemarkMap = null;
@@ -411,12 +412,13 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     });
   }
 
-  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫 + 五星及熱門酒店庫與政府車場進行智能配對及補漏
+  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫 + 五星及熱門酒店庫 + 18區自我審查補盲庫與政府車場進行智能配對及補漏
   const ALL_CURATED_CARPARKS = [
     ...MTR_STATION_CARPARKS,
     ...CURATED_HK_ISLAND_CARPARKS,
     ...CURATED_HK_MALL_CARPARKS,
-    ...CURATED_HK_HOTEL_CARPARKS
+    ...CURATED_HK_HOTEL_CARPARKS,
+    ...CURATED_HK_EXTRA_CARPARKS
   ];
 
   // 先處理「政府 API 合拼為單一記錄，但實際分為獨立南北／多入口」嘅車場（如：圓方停車場 → 圓方北停車場 + 圓方南停車場）
@@ -505,8 +507,12 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         if (mall.mtrStation && !matchedGovPark.mtrStation) {
           matchedGovPark.mtrStation = mall.mtrStation;
         }
-        // 當精準一對一配對港島獨立車場時，採用標明「車道入口街道及防混淆提示」嘅詳細地址取代政府簡略地址
-        if (matchedGovParks.length === 1 && mall.parkId.startsWith('hki-') && mall.displayAddress) {
+        // 當精準一對一配對港島或啟德園區獨立車場時，採用標明「車道入口街道及防混淆提示」嘅詳細地址取代政府簡略地址
+        if (
+          matchedGovParks.length === 1 &&
+          (mall.parkId.startsWith('hki-') || mall.parkId.startsWith('extra-kai-tak-')) &&
+          mall.displayAddress
+        ) {
           matchedGovPark.displayAddress = mall.displayAddress;
         }
         if (mall.isMtrParkAndRide) {
@@ -517,6 +523,9 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         }
         if (mall.isValetOnly) {
           matchedGovPark.isValetOnly = true;
+        }
+        if (mall.isHospitalCarpark) {
+          matchedGovPark.isHospitalCarpark = true;
         }
         if (!matchedGovPark.hourlyRateText && mall.hourlyRateText) {
           matchedGovPark.hourlyRateText = mall.hourlyRateText;
@@ -545,12 +554,13 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         }
       }
     } else {
-      // 政府 API 未收錄此港鐵站車場、商場或酒店，補入名單
+      // 政府 API 未收錄此港鐵站車場、商場、酒店或醫院／地標車場，補入名單
       supplementedCount += 1;
       const isPnR = Boolean(mall.isMtrParkAndRide);
-      const isMtr = Boolean(mall.mtrStation) && !mall.isHotelCarpark;
+      const isMtr = Boolean(mall.parkId?.startsWith('mtr-') || isPnR);
       const isHotel = Boolean(mall.isHotelCarpark);
       const isValet = Boolean(mall.isValetOnly);
+      const isHospital = Boolean(mall.isHospitalCarpark);
       merged.push({
         parkId: mall.parkId,
         name: mall.name,
@@ -559,6 +569,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         isMtrParkAndRide: isPnR,
         isHotelCarpark: isHotel,
         isValetOnly: isValet,
+        isHospitalCarpark: isHospital,
         displayAddress: mall.displayAddress,
         district: mall.district,
         latitude: mall.latitude,
@@ -573,7 +584,9 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
             ? '五星酒店禮賓代客泊車'
             : isHotel
               ? '酒店訪客及住客停車場'
-              : null,
+              : isHospital
+                ? '醫院訪客停車場'
+                : null,
           totalSpaces: mall.totalSpaces || null
         },
         lastUpdate: null,
@@ -585,11 +598,13 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
             ? '酒店禮賓部代客泊車'
             : isHotel
               ? '酒店車場（自駕時租）'
-              : isPnR
-                ? '港鐵泊車轉乘（MTR App實時）'
-                : isMtr
-                  ? '港鐵站車場（無政府API）'
-                  : '商場車場（無即時API）',
+              : isHospital
+                ? '醫院訪客車場（無政府API）'
+                : isPnR
+                  ? '港鐵泊車轉乘（MTR App實時）'
+                  : isMtr
+                    ? '港鐵站車場（無政府API）'
+                    : '商場／地標車場（無即時API）',
           score: isValet ? 3 : isPnR ? 10 : 5,
           tone: isValet ? 'teal' : isPnR ? 'teal' : 'gray',
           mainValue: isValet ? '代客' : '開放',
@@ -597,14 +612,24 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
             ? '禮賓部'
             : isHotel
               ? '酒店場'
-              : isPnR
-                ? '泊車轉乘'
-                : isMtr
-                  ? '港鐵站場'
-                  : '商場場',
+              : isHospital
+                ? '醫院場'
+                : isPnR
+                  ? '泊車轉乘'
+                  : isMtr
+                    ? '港鐵站場'
+                    : '時租場',
           vacancySortKey: isValet ? -3 : -4,
           rawVacancy: -1,
-          vacancyType: isValet ? 'HOTEL_VALET' : isHotel ? 'HOTEL' : isPnR ? 'MTR_PNR' : 'MALL'
+          vacancyType: isValet
+            ? 'HOTEL_VALET'
+            : isHotel
+              ? 'HOTEL'
+              : isHospital
+                ? 'HOSPITAL'
+                : isPnR
+                  ? 'MTR_PNR'
+                  : 'MALL'
         }
       });
     }
@@ -643,7 +668,8 @@ export async function searchHongKongLocations(query) {
     ...CURATED_HK_HOTEL_CARPARKS,
     ...CURATED_HK_ISLAND_CARPARKS,
     ...MTR_STATION_CARPARKS,
-    ...CURATED_HK_MALL_CARPARKS
+    ...CURATED_HK_MALL_CARPARKS,
+    ...CURATED_HK_EXTRA_CARPARKS
   ];
   const curatedMatches = allCurated.filter((item) => {
     const nameLow = item.name.toLowerCase();
@@ -659,6 +685,7 @@ export async function searchHongKongLocations(query) {
     (curatedMatches[0].splitFromGovMatch ||
       curatedMatches[0].parkId.startsWith('hki-') ||
       curatedMatches[0].parkId.startsWith('hotel-') ||
+      curatedMatches[0].parkId.startsWith('extra-') ||
       curatedMatches[0].name.toLowerCase().includes(qLower) ||
       (curatedMatches[0].aliases || []).some((a) => a.toLowerCase() === qLower))
   ) {

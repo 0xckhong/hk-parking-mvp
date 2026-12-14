@@ -1483,7 +1483,9 @@ function renderCarparkCards() {
                       ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-amber-500/15 border border-amber-400/50 text-amber-200 text-[11px] font-bold">${ICONS.hotel}<span>酒店純代客泊車</span></span>`
                       : park.isHotelCarpark
                         ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-violet-500/15 border border-violet-400/50 text-violet-200 text-[11px] font-bold">${ICONS.hotel}<span>酒店車場 · 可自駕</span></span>`
-                        : park.isMtrParkAndRide
+                        : park.isHospitalCarpark
+                          ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold">${ICONS.hospital}<span>醫院訪客場</span></span>`
+                          : park.isMtrParkAndRide
                           ? `<span class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 bg-rose-500/15 border border-rose-400/50 text-rose-200 text-[11px] font-bold">${ICONS.train}<span>泊車轉乘${park.mtrStation ? ` · ${escapeHtml(park.mtrStation)}` : ''}</span></span>`
                           : park.mtrStation
                             ? `<span class="skin-chip skin-subbox inline-flex items-center gap-1 px-1.5 py-0.5 text-sky-300 text-[11px] font-semibold">${ICONS.train}<span>${escapeHtml(park.mtrStation)}</span></span>`
