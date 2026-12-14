@@ -619,7 +619,13 @@ export async function searchHongKongLocations(query) {
     });
   });
 
-  if (curatedMatches.length === 1 && (curatedMatches[0].splitFromGovMatch || curatedMatches[0].parkId.startsWith('hki-'))) {
+  if (
+    curatedMatches.length === 1 &&
+    (curatedMatches[0].splitFromGovMatch ||
+      curatedMatches[0].parkId.startsWith('hki-') ||
+      curatedMatches[0].name.toLowerCase().includes(qLower) ||
+      (curatedMatches[0].aliases || []).some((a) => a.toLowerCase() === qLower))
+  ) {
     const m = curatedMatches[0];
     return [
       {

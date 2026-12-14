@@ -163,6 +163,12 @@ export const CURATED_CARPARK_DIFFICULTY = [
     level: 'caution',
     note: '限高1.9m，假日車流極多，部分期數螺旋斜道較急需留神'
   },
+  {
+    keywords: ['奧海城三期', '奧海城3期'],
+    excludeKeywords: ['一期', '1期', '二期', '2期'],
+    level: 'caution',
+    note: '帝峯·皇殿基座限高 2.4m 樓底高，惟時租位僅約 50 個且場內單雙程動線緊湊，需留神指示牌防行錯線'
+  },
 
   // === 🟢 闊落好泊級（1–2星易泊・新手/大車友善） ===
   {
@@ -215,6 +221,18 @@ export const CURATED_CARPARK_DIFFICULTY = [
     keywords: ['朗豪坊'],
     level: 'normal',
     note: '限高2.3m樓底充裕、場內標準；惟上海街入口繁忙多車需留意行人'
+  },
+  {
+    keywords: ['奧海城一期', '奧海城1期'],
+    excludeKeywords: ['二期', '2期', '三期', '3期'],
+    level: 'easy',
+    note: '海帆道入閘動線簡單直接，限高 2.2m 充裕且設 330 個時租位及大量充電位，三期之中最易泊'
+  },
+  {
+    keywords: ['奧海城二期', '奧海城2期'],
+    excludeKeywords: ['一期', '1期', '三期', '3期'],
+    level: 'normal',
+    note: '海庭道主場館入口，限高 2.1m 標準車位；惟假日車多且部分區域柱位較密，入位或需多扭一手'
   }
 ];
 
@@ -243,8 +261,15 @@ export function evaluateCarparkDifficulty(park, customDiffMap = {}) {
   }
 
   // 2. 配對香港車主社群公認名單
+  const parkNameLower = String(park.name || '').toLowerCase();
   const targetName = `${park.name || ''} ${(park.aliases || []).join(' ')}`.toLowerCase();
   for (const item of CURATED_CARPARK_DIFFICULTY) {
+    if (
+      Array.isArray(item.excludeKeywords) &&
+      item.excludeKeywords.some((ek) => parkNameLower.includes(ek.toLowerCase()))
+    ) {
+      continue;
+    }
     if (item.keywords.some((kw) => targetName.includes(kw.toLowerCase()))) {
       const meta = DIFFICULTY_LEVEL_META[item.level] || DIFFICULTY_LEVEL_META.normal;
       return {

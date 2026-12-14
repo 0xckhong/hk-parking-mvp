@@ -23,6 +23,12 @@ const discoveredOsmMap = new Map();
 function normalizeParkCoreName(name = '') {
   return String(name)
     .toLowerCase()
+    .replace(/第([一二三四五六七八九十\d]+)期/g, '$1期')
+    .replace(/1期/g, '一期')
+    .replace(/2期/g, '二期')
+    .replace(/3期/g, '三期')
+    .replace(/4期/g, '四期')
+    .replace(/5期/g, '五期')
     .replace(/停車場|多層|時租|商場|car\s*park|carpark|parking|\s+|[()（）\-·.]/gi, '')
     .trim();
 }
