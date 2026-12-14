@@ -532,6 +532,8 @@ export const CURATED_HK_ISLAND_CARPARKS = [
   {
     parkId: 'hki-park-lane',
     name: '柏寧酒店停車場（The Park Lane・維園對面）',
+    isHotelCarpark: true,
+    isValetOnly: false,
     mtrStation: '銅鑼灣站',
     aliases: ['柏寧酒店', '柏寧商場', 'The Park Lane', 'PLAYT'],
     excludeGovKeywords: ['皇室堡'],

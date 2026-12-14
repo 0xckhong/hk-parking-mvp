@@ -17,6 +17,7 @@ import {
   CURATED_HK_ISLAND_CARPARKS,
   HK_ISLAND_HUB_CANDIDATES
 } from './hkIslandData.js';
+import { CURATED_HK_HOTEL_CARPARKS } from './hotelData.js';
 
 let cachedInfoList = null;
 let cachedTdRemarkMap = null;
@@ -410,11 +411,12 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     });
   }
 
-  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫與政府車場進行智能配對及補漏
+  // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫 + 五星及熱門酒店庫與政府車場進行智能配對及補漏
   const ALL_CURATED_CARPARKS = [
     ...MTR_STATION_CARPARKS,
     ...CURATED_HK_ISLAND_CARPARKS,
-    ...CURATED_HK_MALL_CARPARKS
+    ...CURATED_HK_MALL_CARPARKS,
+    ...CURATED_HK_HOTEL_CARPARKS
   ];
 
   // 先處理「政府 API 合拼為單一記錄，但實際分為獨立南北／多入口」嘅車場（如：圓方停車場 → 圓方北停車場 + 圓方南停車場）
@@ -510,6 +512,12 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         if (mall.isMtrParkAndRide) {
           matchedGovPark.isMtrParkAndRide = true;
         }
+        if (mall.isHotelCarpark) {
+          matchedGovPark.isHotelCarpark = true;
+        }
+        if (mall.isValetOnly) {
+          matchedGovPark.isValetOnly = true;
+        }
         if (!matchedGovPark.hourlyRateText && mall.hourlyRateText) {
           matchedGovPark.hourlyRateText = mall.hourlyRateText;
         }
@@ -537,16 +545,20 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         }
       }
     } else {
-      // 政府 API 未收錄此港鐵站車場或商場，補入名單
+      // 政府 API 未收錄此港鐵站車場、商場或酒店，補入名單
       supplementedCount += 1;
       const isPnR = Boolean(mall.isMtrParkAndRide);
-      const isMtr = Boolean(mall.mtrStation);
+      const isMtr = Boolean(mall.mtrStation) && !mall.isHotelCarpark;
+      const isHotel = Boolean(mall.isHotelCarpark);
+      const isValet = Boolean(mall.isValetOnly);
       merged.push({
         parkId: mall.parkId,
         name: mall.name,
         aliases: mall.aliases || [],
         mtrStation: mall.mtrStation || null,
         isMtrParkAndRide: isPnR,
+        isHotelCarpark: isHotel,
+        isValetOnly: isValet,
         displayAddress: mall.displayAddress,
         district: mall.district,
         latitude: mall.latitude,
@@ -557,6 +569,11 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         isOpenAirHeight: Boolean(mall.isOpenAirHeight),
         totalSpaces: mall.totalSpaces || null,
         extraDetails: {
+          nature: isValet
+            ? '五星酒店禮賓代客泊車'
+            : isHotel
+              ? '酒店訪客及住客停車場'
+              : null,
           totalSpaces: mall.totalSpaces || null
         },
         lastUpdate: null,
@@ -564,18 +581,30 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         privilegeText: mall.privilegeText || null,
         isCuratedSupplement: true,
         vacancyEval: {
-          label: isPnR
-            ? '港鐵泊車轉乘（MTR App實時）'
-            : isMtr
-              ? '港鐵站車場（無政府API）'
-              : '商場車場（無即時API）',
-          score: isPnR ? 10 : 5,
-          tone: isPnR ? 'teal' : 'gray',
-          mainValue: '開放',
-          unitText: isPnR ? '泊車轉乘' : isMtr ? '港鐵站場' : '商場場',
-          vacancySortKey: -4,
+          label: isValet
+            ? '酒店禮賓部代客泊車'
+            : isHotel
+              ? '酒店車場（自駕時租）'
+              : isPnR
+                ? '港鐵泊車轉乘（MTR App實時）'
+                : isMtr
+                  ? '港鐵站車場（無政府API）'
+                  : '商場車場（無即時API）',
+          score: isValet ? 3 : isPnR ? 10 : 5,
+          tone: isValet ? 'teal' : isPnR ? 'teal' : 'gray',
+          mainValue: isValet ? '代客' : '開放',
+          unitText: isValet
+            ? '禮賓部'
+            : isHotel
+              ? '酒店場'
+              : isPnR
+                ? '泊車轉乘'
+                : isMtr
+                  ? '港鐵站場'
+                  : '商場場',
+          vacancySortKey: isValet ? -3 : -4,
           rawVacancy: -1,
-          vacancyType: isPnR ? 'MTR_PNR' : 'MALL'
+          vacancyType: isValet ? 'HOTEL_VALET' : isHotel ? 'HOTEL' : isPnR ? 'MTR_PNR' : 'MALL'
         }
       });
     }
@@ -609,8 +638,9 @@ export async function searchHongKongLocations(query) {
     return HK_ISLAND_HUB_CANDIDATES.slice(0, 8);
   }
 
-  // 2. 優先檢查是否搜尋本機精細拆分嘅多期／南北／港島獨立車場（如「利園」、「會展」、「ifc」、「北角匯」、「數碼港」、「圓方南」等）
+  // 2. 優先檢查是否搜尋本機精細拆分嘅多期／南北／港島／酒店獨立車場（如「半島酒店」、「瑰麗」、「利園」、「會展」、「ifc」、「圓方南」等）
   const allCurated = [
+    ...CURATED_HK_HOTEL_CARPARKS,
     ...CURATED_HK_ISLAND_CARPARKS,
     ...MTR_STATION_CARPARKS,
     ...CURATED_HK_MALL_CARPARKS
@@ -628,6 +658,7 @@ export async function searchHongKongLocations(query) {
     curatedMatches.length === 1 &&
     (curatedMatches[0].splitFromGovMatch ||
       curatedMatches[0].parkId.startsWith('hki-') ||
+      curatedMatches[0].parkId.startsWith('hotel-') ||
       curatedMatches[0].name.toLowerCase().includes(qLower) ||
       (curatedMatches[0].aliases || []).some((a) => a.toLowerCase() === qLower))
   ) {

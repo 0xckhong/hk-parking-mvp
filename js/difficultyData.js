@@ -262,6 +262,17 @@ export function evaluateCarparkDifficulty(park, customDiffMap = {}) {
 
   // 2. 配對香港車主社群公認名單
   const parkNameLower = String(park.name || '').toLowerCase();
+  if (park.isValetOnly) {
+    return {
+      ...DIFFICULTY_LEVEL_META.easy,
+      scoreDelta: 2,
+      badgeText: '正門代客泊車',
+      shortLabel: '代客泊車',
+      note: '駛至酒店正門迴旋處交由禮賓部代泊（不設自助泊位，免落窄斜路，大車／七人車友善）',
+      source: 'valet'
+    };
+  }
+
   const targetName = `${park.name || ''} ${(park.aliases || []).join(' ')}`.toLowerCase();
   for (const item of CURATED_CARPARK_DIFFICULTY) {
     if (

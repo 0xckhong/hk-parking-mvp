@@ -238,6 +238,8 @@ function buildPinText(park, isTopPick, sortBy = 'smart') {
     vacShort = raw === 0 ? '滿' : `${raw}`;
   } else if (vacancyEval?.tone === 'red' || vacancyEval?.tone === 'closed') {
     vacShort = vacancyEval.mainValue === '暫停' ? '停' : '滿';
+  } else if (vacancyEval?.mainValue === '代客') {
+    vacShort = '代客';
   } else if (vacancyEval?.mainValue === '有位') {
     vacShort = '有位';
   }
@@ -290,12 +292,17 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
     `步程 ~${walkText} (${walkMin}分鐘)`,
     park.isStreetMeter
       ? '路邊咪錶'
-      : park.heightLimit
-        ? `限高 ${park.heightLimit}m`
-        : park.isOpenAirHeight
-          ? '露天無限高'
+      : park.isValetOnly
+        ? '酒店純代客泊車'
+        : park.isHotelCarpark
+          ? '酒店自駕車場'
           : null,
-    diffInfo ? diffInfo.shortLabel : null
+    !park.isStreetMeter && park.heightLimit
+      ? `限高 ${park.heightLimit}m`
+      : !park.isStreetMeter && park.isOpenAirHeight
+        ? '露天無限高'
+        : null,
+    diffInfo ? diffInfo.shortLabel || diffInfo.badgeText : null
   ].filter(Boolean);
 
   const feeSummary = park.hourlyRateText
