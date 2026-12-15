@@ -666,5 +666,21 @@ export const CURATED_HK_EXTRA_CARPARKS = [
     openingHoursText: '07:00–23:30',
     hourlyRateText: '露天時租約 $15–$20/hr（或日泊約 $60–$80）',
     privilegeText: '於流浮山各大指定海鮮酒家晚飯消費，多數可向酒家索取專屬車場免費泊車券（入車前可先問酒家指定邊個場）'
+  },
+  {
+    parkId: 'extra-eastway-towers-skw',
+    name: '東威大廈停車場（筲箕灣東大街）',
+    mtrStation: '筲箕灣站',
+    aliases: ['東威大廈', '東威大廈停車場', '筲箕灣東大街停車場', 'Eastway Towers Car Park'],
+    excludeGovKeywords: ['筲箕灣停車場', '愛東', '耀東', '興東', '東濤苑'],
+    totalSpaces: 70,
+    district: '東區',
+    displayAddress: '香港島筲箕灣東大街59-99號東威大廈（位處東大街食街中段，近筲箕灣站 B1 出口）',
+    latitude: 22.279616,
+    longitude: 114.23027,
+    heightLimit: 1.8,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '一至五約 $22/hr｜六日及假期約 $26/hr',
+    privilegeText: '直落東大街核心食肆群；⚠️ 限高僅 1.8m 舊式室內場，高身七人車／SUV 建議改泊 150 米外寶文街「筲箕灣停車場」或東大街路邊咪錶'
   }
 ];

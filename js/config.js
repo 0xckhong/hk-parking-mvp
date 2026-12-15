@@ -10,6 +10,12 @@ export const DATA_GOV_VACANCY_URL =
 export const NOMINATIM_SEARCH_URL =
   'https://nominatim.openstreetmap.org/search';
 
+export const HK_GEODATA_SEARCH_URL =
+  'https://www.map.gov.hk/gs/api/v1.0.0/locationSearch';
+
+export const HK_ALS_SEARCH_URL =
+  'https://www.als.gov.hk/lookup';
+
 /**
  * 純 GitHub 零資料庫自動滾動統計分支（方案 B 預設啟用，免 API Key）
  * GitHub Actions 每 30 分鐘自動將各星期及時段嘅平均吉位與滿座機率更新至獨立 `parking-stats` 分支。

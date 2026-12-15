@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v45';
+const CACHE_NAME = 'hk-parking-shell-v46';
 const APP_SHELL = [
   './',
   './index.html',
@@ -51,6 +51,8 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('data.gov.hk') ||
     url.hostname.includes('one.gov.hk') ||
     url.hostname.includes('geodata.gov.hk') ||
+    url.hostname.includes('map.gov.hk') ||
+    url.hostname.includes('als.gov.hk') ||
     url.hostname.includes('unpkg.com') ||
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('openstreetmap.de') ||

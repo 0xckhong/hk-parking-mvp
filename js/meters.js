@@ -525,3 +525,62 @@ export async function fetchNearbyMeteredClusters(
 
   return clusters.slice(0, 30);
 }
+
+/**
+ * 供地點搜尋引擎即時檢索已載入記憶體嘅全港路邊咪錶街道（非阻塞同步查詢）
+ */
+export function searchLoadedMeterStreets(query) {
+  if (!Array.isArray(cachedStaticClusters) || cachedStaticClusters.length === 0) {
+    return [];
+  }
+  const clean = String(query || '').trim().toLowerCase();
+  if (clean.length < 2) return [];
+
+  const streetGroups = new Map();
+  for (const grp of cachedStaticClusters) {
+    const street = String(grp.street || '').trim();
+    if (!street || street === '路邊咪錶') continue;
+    const hay = `${grp.district || ''} ${grp.subDistrict || ''} ${street} ${grp.section || ''}`.toLowerCase();
+    if (!hay.includes(clean)) continue;
+
+    const key = `${grp.district || ''}|${street}`;
+    let agg = streetGroups.get(key);
+    if (!agg) {
+      agg = {
+        district: grp.district || '',
+        subDistrict: grp.subDistrict || '',
+        street,
+        totalSpaces: 0,
+        latWeight: 0,
+        lonWeight: 0
+      };
+      streetGroups.set(key, agg);
+    }
+    agg.totalSpaces += grp.totalSpaces;
+    agg.latWeight += grp.centerLat * grp.totalSpaces;
+    agg.lonWeight += grp.centerLon * grp.totalSpaces;
+  }
+
+  const matches = [];
+  for (const agg of streetGroups.values()) {
+    if (agg.totalSpaces <= 0) continue;
+    matches.push({
+      name: agg.street,
+      displayName: `${agg.district}${agg.subDistrict ? ` · ${agg.subDistrict}` : ''}（設 ${agg.totalSpaces} 個新式路邊咪錶位）`,
+      district: agg.district,
+      tag: '咪錶路段',
+      totalSpaces: agg.totalSpaces,
+      lat: agg.latWeight / agg.totalSpaces,
+      lon: agg.lonWeight / agg.totalSpaces
+    });
+  }
+
+  matches.sort((a, b) => {
+    const aExact = a.name.toLowerCase().includes(clean) ? 1 : 0;
+    const bExact = b.name.toLowerCase().includes(clean) ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    return b.totalSpaces - a.totalSpaces;
+  });
+
+  return matches.slice(0, 4);
+}

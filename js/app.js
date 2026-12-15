@@ -1728,7 +1728,7 @@ async function syncParkingData({ forceRefreshInfo = false } = {}) {
   }
 }
 
-function renderSearchCandidates(candidates) {
+function renderSearchCandidates(candidates, { isLivePreview = false } = {}) {
   state.searchCandidates = candidates;
   if (!candidates || candidates.length === 0) {
     els.searchCandidatesBox.classList.add('hidden');
@@ -1737,8 +1737,9 @@ function renderSearchCandidates(candidates) {
   }
 
   els.searchCandidatesBox.innerHTML = `
-    <div class="px-3 py-1.5 bg-slate-900/90 text-[11px] text-emerald-300 font-semibold">
-      找到多個相符香港地點，請點選確認：
+    <div class="px-3 py-1.5 bg-slate-900/90 text-[11px] text-emerald-300 font-semibold flex items-center justify-between gap-2">
+      <span>${isLivePreview ? '即時建議地點（點選即鎖定目的地）：' : '找到相符香港地點，請點選確認：'}</span>
+      <span class="text-[10px] text-slate-400 skin-num">${candidates.length} 項</span>
     </div>
   `;
 
@@ -1746,12 +1747,28 @@ function renderSearchCandidates(candidates) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className =
-      'w-full px-3.5 py-2.5 text-left hover:bg-slate-900 active:bg-slate-800 transition block';
+      'w-full px-3.5 py-2.5 text-left hover:bg-slate-900/80 active:bg-slate-800 transition block';
+    const districtPill = cand.district
+      ? `<span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-700">${escapeHtml(cand.district)}</span>`
+      : '';
+    const tagPill = cand.tag
+      ? `<span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-500/30">${escapeHtml(cand.tag)}</span>`
+      : '';
     btn.innerHTML = `
-      <div class="text-sm font-bold text-slate-100">${escapeHtml(cand.name)}</div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-sm font-bold text-slate-100 truncate">${escapeHtml(cand.name)}</div>
+        <div class="flex items-center gap-1 shrink-0">${districtPill}${tagPill}</div>
+      </div>
       <div class="text-xs text-slate-400 truncate mt-0.5">${escapeHtml(cand.displayName)}</div>
     `;
     btn.addEventListener('click', () => {
+      if (liveTypeaheadTimer) {
+        clearTimeout(liveTypeaheadTimer);
+        liveTypeaheadTimer = null;
+      }
+      liveSearchSeq += 1;
+      els.searchInput.value = cand.name;
+      els.clearSearchBtn.classList.remove('hidden');
       els.searchCandidatesBox.classList.add('hidden');
       setDestination(
         {
@@ -1769,8 +1786,51 @@ function renderSearchCandidates(candidates) {
   els.searchCandidatesBox.classList.remove('hidden');
 }
 
+let liveTypeaheadTimer = null;
+let liveSearchSeq = 0;
+
+function triggerLiveTypeaheadSearch(rawValue) {
+  if (liveTypeaheadTimer) {
+    clearTimeout(liveTypeaheadTimer);
+    liveTypeaheadTimer = null;
+  }
+
+  const query = String(rawValue || '').trim();
+  const hasCjk = /[\u4e00-\u9fff]/.test(query);
+  const minLen = hasCjk ? 2 : 3;
+
+  if (query.length < minLen) {
+    liveSearchSeq += 1;
+    els.searchCandidatesBox.classList.add('hidden');
+    return;
+  }
+
+  const seq = ++liveSearchSeq;
+  liveTypeaheadTimer = setTimeout(async () => {
+    try {
+      const results = await searchHongKongLocations(query, {
+        localCarparks: state.allCarparks
+      });
+      if (seq !== liveSearchSeq) return;
+      if (els.searchInput.value.trim() !== query) return;
+      if (results.length > 0) {
+        renderSearchCandidates(results, { isLivePreview: true });
+      } else {
+        els.searchCandidatesBox.classList.add('hidden');
+      }
+    } catch {
+      // 打字預覽靜默忽略網絡瞬斷，待正式按「搜尋」再提示
+    }
+  }, 260);
+}
+
 async function handlePlaceSearch(e) {
   e.preventDefault();
+  if (liveTypeaheadTimer) {
+    clearTimeout(liveTypeaheadTimer);
+    liveTypeaheadTimer = null;
+  }
+  const seq = ++liveSearchSeq;
   const query = els.searchInput.value.trim();
   if (!query) return;
 
@@ -1780,10 +1840,13 @@ async function handlePlaceSearch(e) {
   showFeedback('');
 
   try {
-    const results = await searchHongKongLocations(query);
+    const results = await searchHongKongLocations(query, {
+      localCarparks: state.allCarparks
+    });
+    if (seq !== liveSearchSeq) return;
     if (results.length === 0) {
       showFeedback(
-        `找不到「${query}」，建議改用街道/商場全名搜尋，成功後可按「收藏此目的地」儲存簡稱。`,
+        `找不到「${query}」，建議試下輸入街道／屋苑／商場名稱（如：東大街、駿業街、太安樓），或直接喺地圖點選位置。`,
         true
       );
       return;
@@ -1801,11 +1864,11 @@ async function handlePlaceSearch(e) {
         true
       );
     } else {
-      renderSearchCandidates(results);
+      renderSearchCandidates(results, { isLivePreview: false });
     }
   } catch (err) {
-    console.error('Nominatim 地點搜尋失敗:', err);
-    showFeedback('地點搜尋暫時無法連線，請稍後再試或使用常用快捷鍵。', true);
+    console.error('香港地點搜尋失敗:', err);
+    showFeedback('地點搜尋暫時無法連線，請稍後再試或直接拖動地圖選點。', true);
   } finally {
     els.searchSubmitBtn.disabled = false;
     els.searchSubmitBtn.textContent = '搜尋';
@@ -1898,14 +1961,23 @@ function bindEvents() {
   els.searchForm.addEventListener('submit', handlePlaceSearch);
 
   els.searchInput.addEventListener('input', () => {
-    const hasText = els.searchInput.value.trim().length > 0;
+    const val = els.searchInput.value;
+    const hasText = val.trim().length > 0;
     els.clearSearchBtn.classList.toggle('hidden', !hasText);
+    showFeedback('');
+    triggerLiveTypeaheadSearch(val);
   });
 
   els.clearSearchBtn.addEventListener('click', () => {
+    if (liveTypeaheadTimer) {
+      clearTimeout(liveTypeaheadTimer);
+      liveTypeaheadTimer = null;
+    }
+    liveSearchSeq += 1;
     els.searchInput.value = '';
     els.clearSearchBtn.classList.add('hidden');
     els.searchCandidatesBox.classList.add('hidden');
+    showFeedback('');
     els.searchInput.focus();
   });
 
