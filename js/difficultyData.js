@@ -144,6 +144,17 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '港灣道地庫入口限高僅 1.8m，高身七人車／SUV 切勿勉強駛入'
   },
   {
+    keywords: ['沙田好運中心', '好運中心'],
+    excludeKeywords: ['新城市', '沙田中心'],
+    level: 'hard',
+    note: '橫壆街入口限高僅 1.8m，屬舊式窄位旋轉車道，高身七人車／SUV 建議改泊新城市廣場或沙田中心'
+  },
+  {
+    keywords: ['家樂坊', 'Gala Place'],
+    level: 'hard',
+    note: '旺角舊式大廈停車場限高僅 1.8m 且柱多窄位，大車建議改泊朗豪坊或 MOKO 新世紀廣場'
+  },
+  {
     keywords: ['利園一期', '利園二期'],
     level: 'caution',
     note: '限高1.9m，蘭芳道／恩平道出入口多行人及車流，高身車留意樓底'
@@ -162,6 +173,23 @@ export const CURATED_CARPARK_DIFFICULTY = [
     keywords: ['新城市廣場'],
     level: 'caution',
     note: '限高1.9m，假日車流極多，部分期數螺旋斜道較急需留神'
+  },
+  {
+    keywords: ['置富第一城', '第一城樂薈', '沙田第一城'],
+    level: 'caution',
+    note: '限高 1.9m，週末午晚飯時段銀城街入口車流多，主座滿車時可轉入銀城街 2 號樂薈場'
+  },
+  {
+    keywords: ['黃金海岸商場', 'Gold Coast Piazza'],
+    excludeKeywords: ['酒店', 'Hotel'],
+    level: 'caution',
+    note: '商場停車場限高僅 1.8m 且假日極易滿車，高身車輛建議改泊對面黃金海岸酒店場'
+  },
+  {
+    keywords: ['海怡西商場', '海怡廣場'],
+    excludeKeywords: ['新海怡'],
+    level: 'caution',
+    note: '場內限高約 1.85m 且柱位偏多，轉彎需留意車尾位置'
   },
   {
     keywords: ['奧海城三期', '奧海城3期'],
@@ -202,7 +230,7 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '西九新落成大型基建車場，車道極闊、指示清晰、車位寬敞'
   },
   {
-    keywords: ['圍方', 'PopCorn', 'YOHO MALL', 'YOHO MIX', '元點', '形點', '如心廣場', '利園三期', 'THE SOUTHSIDE', '長江集團中心', '太古坊', '港島東中心', '中環廣場', '數碼港', 'GO PARK', '天璽·天', '天壐·天', '海天晉滙', 'PopWalk', '天晉滙', 'life@KCC', '錦薈坊'],
+    keywords: ['圍方', 'PopCorn', 'YOHO MALL', 'YOHO MIX', '元點', '形點', '如心廣場', '利園三期', 'THE SOUTHSIDE', '長江集團中心', '太古坊', '港島東中心', '中環廣場', '數碼港', 'GO PARK', '天璽·天', '天壐·天', '海天晉滙', 'PopWalk', '天晉滙', 'life@KCC', '錦薈坊', '麗城薈', '屯門時代廣場', '港灣豪庭', '海逸坊', '曼坊', '逸瓏坊', '嘉亨灣'],
     level: 'easy',
     note: '現代大型商廈／商場車場規劃，樓底及車道闊度充裕，大車泊位友善'
   },
