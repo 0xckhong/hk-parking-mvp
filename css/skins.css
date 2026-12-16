@@ -348,7 +348,8 @@ button.skin-btn-secondary[type] {
   filter: brightness(1.12);
 }
 
-.skin-seg-active {
+.skin-seg-active,
+button.skin-seg-active[type] {
   background: var(--skin-accent) !important;
   color: var(--skin-accent-fg) !important;
   border-color: var(--skin-accent) !important;
@@ -449,6 +450,22 @@ button.map-floating-btn-dark[type] {
   font-weight: 800;
   color: #ff6b00;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+}
+
+.map-empty-overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 880;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  background: rgba(11, 17, 30, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--skin-radius-ctrl);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
 }
 
 /* 目的地靶心標記 */

@@ -59,7 +59,8 @@ import { discoverNearbyOsmCarparks } from './osmCarparks.js';
 import {
   initParkingMap,
   updateParkingMapMarkers,
-  focusParkOnMap
+  focusParkOnMap,
+  invalidateParkingMapSize
 } from './mapView.js';
 import { ICONS } from './icons.js';
 import {
@@ -99,6 +100,12 @@ const state = {
   // 卡片內嵌按需即查時租/優惠狀態（免跳出 App）
   expandedFeeParkIds: new Set(),
   loadingFeeParkIds: new Set(),
+  // 地圖優先排版與按需列表／抽屜狀態
+  listOpen: false,
+  quickHubOpen: false,
+  filtersOpen: false,
+  lastCountSummary: '',
+  lastTotalCount: 0,
   // Phase 3: AI 泊車策略與自然語言問答狀態
   aiPanelOpen: false,
   aiLoading: false,
@@ -131,6 +138,11 @@ const els = {
   gpsBtn: document.getElementById('gpsBtn'),
   gpsBtnText: document.getElementById('gpsBtnText'),
   openSaveFavBtn: document.getElementById('openSaveFavBtn'),
+  toggleQuickHubBtn: document.getElementById('toggleQuickHubBtn'),
+  quickHubDrawer: document.getElementById('quickHubDrawer'),
+  toggleFiltersBtn: document.getElementById('toggleFiltersBtn'),
+  toggleFiltersBtnLabel: document.getElementById('toggleFiltersBtnLabel'),
+  filtersDrawer: document.getElementById('filtersDrawer'),
   saveFavForm: document.getElementById('saveFavForm'),
   saveFavCoords: document.getElementById('saveFavCoords'),
   favAliasInput: document.getElementById('favAliasInput'),
@@ -163,6 +175,13 @@ const els = {
   radiusTabs: document.getElementById('radiusTabs'),
   sortTabs: document.getElementById('sortTabs'),
   resultSummaryText: document.getElementById('resultSummaryText'),
+  activeFilterSummary: document.getElementById('activeFilterSummary'),
+  toggleListBtn: document.getElementById('toggleListBtn'),
+  toggleListBtnLabel: document.getElementById('toggleListBtnLabel'),
+  toggleListChevron: document.getElementById('toggleListChevron'),
+  mapEmptyOverlay: document.getElementById('mapEmptyOverlay'),
+  mapEmptyText: document.getElementById('mapEmptyText'),
+  mapExpandRadiusBtn: document.getElementById('mapExpandRadiusBtn'),
   aiAnalyzeBtn: document.getElementById('aiAnalyzeBtn'),
   aiAnalyzeBtnText: document.getElementById('aiAnalyzeBtnText'),
   aiAdvisorPanel: document.getElementById('aiAdvisorPanel'),
@@ -184,6 +203,9 @@ const els = {
   apiErrorBox: document.getElementById('apiErrorBox'),
   apiErrorMessage: document.getElementById('apiErrorMessage'),
   retryApiBtn: document.getElementById('retryApiBtn'),
+  carparkListSection: document.getElementById('carparkListSection'),
+  listSectionHeading: document.getElementById('listSectionHeading'),
+  closeListBtn: document.getElementById('closeListBtn'),
   carparkList: document.getElementById('carparkList')
 };
 
@@ -335,6 +357,84 @@ function updateHeaderSyncSummary() {
   els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(state.syncedAt)} · 全港 ${state.carparks.length} 場${meterSuffix}`;
 }
 
+function renderListToggleUi() {
+  if (els.carparkListSection) {
+    els.carparkListSection.classList.toggle('hidden', !state.listOpen);
+  }
+  if (els.toggleListBtn) {
+    els.toggleListBtn.setAttribute('aria-expanded', state.listOpen ? 'true' : 'false');
+    els.toggleListBtn.className = `${
+      state.listOpen ? 'skin-btn-secondary' : 'skin-btn-primary'
+    } flex-1 min-h-[44px] px-4 text-sm font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition`;
+  }
+  if (els.toggleListBtnLabel) {
+    if (state.lastCountSummary) {
+      els.toggleListBtnLabel.textContent = state.listOpen
+        ? `收起列表（${state.lastCountSummary}）`
+        : `展開列表（${state.lastCountSummary}）`;
+    } else {
+      els.toggleListBtnLabel.textContent = state.listOpen ? '收起列表' : '展開停車場列表';
+    }
+  }
+  if (els.toggleListChevron) {
+    els.toggleListChevron.textContent = state.listOpen ? '▲' : '▾';
+  }
+}
+
+function setListOpen(isOpen, { scroll = false } = {}) {
+  state.listOpen = Boolean(isOpen);
+  renderListToggleUi();
+  if (state.listOpen && scroll && els.carparkListSection) {
+    requestAnimationFrame(() => {
+      els.carparkListSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+}
+
+function renderDrawerStates() {
+  if (els.quickHubDrawer) {
+    els.quickHubDrawer.classList.toggle('hidden', !state.quickHubOpen);
+  }
+  if (els.toggleQuickHubBtn) {
+    els.toggleQuickHubBtn.setAttribute('aria-expanded', state.quickHubOpen ? 'true' : 'false');
+    els.toggleQuickHubBtn.className = `${
+      state.quickHubOpen ? 'skin-seg-active font-extrabold' : 'skin-btn-secondary font-bold'
+    } min-h-[38px] px-1.5 text-[11px] flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap`;
+    els.toggleQuickHubBtn.innerHTML = `<span>${state.quickHubOpen ? '常用分區 ▲' : '常用分區 ▾'}</span>`;
+  }
+
+  if (els.filtersDrawer) {
+    els.filtersDrawer.classList.toggle('hidden', !state.filtersOpen);
+  }
+  const hasCustomFilter =
+    state.radiusKm !== DEFAULT_RADIUS_KM ||
+    state.sortBy !== 'smart' ||
+    state.arrivalMode === 'scheduled';
+
+  if (els.toggleFiltersBtn) {
+    els.toggleFiltersBtn.setAttribute('aria-expanded', state.filtersOpen ? 'true' : 'false');
+    els.toggleFiltersBtn.className = `${
+      state.filtersOpen ? 'skin-seg-active font-extrabold' : 'skin-btn-secondary font-bold'
+    } min-h-[38px] px-1.5 text-[11px] flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap`;
+  }
+  if (els.toggleFiltersBtnLabel) {
+    els.toggleFiltersBtnLabel.textContent = hasCustomFilter ? '篩選 ●' : '篩選';
+  }
+
+  if (els.activeFilterSummary) {
+    const radiusLabel =
+      RADIUS_OPTIONS.find((r) => r.km === state.radiusKm)?.label ||
+      `${state.radiusKm}公里`;
+    const sortLabel =
+      SORT_OPTIONS.find((s) => s.id === state.sortBy)?.label || '綜合推薦';
+    const etaPart =
+      state.arrivalMode === 'scheduled'
+        ? ` · ${formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot)}`
+        : '';
+    els.activeFilterSummary.textContent = `${radiusLabel} · ${sortLabel}${etaPart}`;
+  }
+}
+
 function selectSkin(skinId) {
   const skin = applySkinToDocument(skinId);
   state.activeSkinId = skin.id;
@@ -408,6 +508,8 @@ function renderHkIslandZoneChips() {
     btn.addEventListener('click', () => {
       showFeedback('');
       els.searchCandidatesBox.classList.add('hidden');
+      state.quickHubOpen = false;
+      renderDrawerStates();
       setDestination({
         label: item.label.split(' ')[0],
         lat: hub.lat,
@@ -453,6 +555,8 @@ function renderFavorites() {
     selectBtn.addEventListener('click', () => {
       showFeedback('');
       els.searchCandidatesBox.classList.add('hidden');
+      state.quickHubOpen = false;
+      renderDrawerStates();
       setDestination({
         label: fav.alias,
         lat: fav.lat,
@@ -1172,6 +1276,10 @@ function renderCarparkCards() {
         : `${carparkCount} 個車場 + ${meterCount} 組路邊咪錶`;
 
   els.resultSummaryText.textContent = `${radiusLabel}內找到 ${countSummary}${modeHint}`;
+  state.lastCountSummary = countSummary;
+  state.lastTotalCount = ranked.length;
+  renderListToggleUi();
+  renderDrawerStates();
 
   // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶即時吉位標記
   updateParkingMapMarkers({
@@ -1184,6 +1292,21 @@ function renderCarparkCards() {
 
   if (ranked.length === 0) {
     const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
+    if (els.mapEmptyOverlay && !state.isSyncing) {
+      els.mapEmptyOverlay.classList.remove('hidden');
+      if (els.mapEmptyText) {
+        els.mapEmptyText.textContent = `附近 ${radiusLabel} 內暫無收錄車位`;
+      }
+      if (els.mapExpandRadiusBtn) {
+        if (nextRadius) {
+          els.mapExpandRadiusBtn.textContent = `擴大至 ${nextRadius.label}`;
+          els.mapExpandRadiusBtn.dataset.nextRadius = String(nextRadius.km);
+          els.mapExpandRadiusBtn.classList.remove('hidden');
+        } else {
+          els.mapExpandRadiusBtn.classList.add('hidden');
+        }
+      }
+    }
     els.carparkList.innerHTML = `
       <div class="skin-card p-6 text-center space-y-3">
         <div class="inline-flex items-center justify-center w-10 h-10 skin-top-pill font-black text-lg skin-num">P</div>
@@ -1204,9 +1327,14 @@ function renderCarparkCards() {
         state.radiusKm = nextRadius.km;
         renderControlTabs();
         renderCarparkCards();
+        refreshNearbyStreetMeters();
       });
     }
     return;
+  }
+
+  if (els.mapEmptyOverlay) {
+    els.mapEmptyOverlay.classList.add('hidden');
   }
 
   const html = ranked
@@ -1809,7 +1937,7 @@ function triggerLiveTypeaheadSearch(rawValue) {
   liveTypeaheadTimer = setTimeout(async () => {
     try {
       const results = await searchHongKongLocations(query, {
-        localCarparks: state.allCarparks
+        localCarparks: state.carparks
       });
       if (seq !== liveSearchSeq) return;
       if (els.searchInput.value.trim() !== query) return;
@@ -1841,7 +1969,7 @@ async function handlePlaceSearch(e) {
 
   try {
     const results = await searchHongKongLocations(query, {
-      localCarparks: state.allCarparks
+      localCarparks: state.carparks
     });
     if (seq !== liveSearchSeq) return;
     if (results.length === 0) {
@@ -1882,14 +2010,14 @@ function handleGpsLocate() {
   }
 
   els.gpsBtn.disabled = true;
-  els.gpsBtnText.textContent = '正在高精準定位...';
+  els.gpsBtnText.textContent = '定位中...';
   els.searchCandidatesBox.classList.add('hidden');
   showFeedback('');
 
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       els.gpsBtn.disabled = false;
-      els.gpsBtnText.textContent = '現時 GPS 位置';
+      els.gpsBtnText.textContent = 'GPS 定位';
       const { latitude, longitude, accuracy } = pos.coords;
       const accMeters = accuracy ? `（誤差約 ${Math.round(accuracy)}m）` : '';
       setDestination({
@@ -1898,11 +2026,11 @@ function handleGpsLocate() {
         lon: longitude,
         source: 'gps'
       });
-      showFeedback(`已鎖定現時 GPS 位置${accMeters}，如需保存可按「收藏此目的地」。`);
+      showFeedback(`已鎖定現時 GPS 位置${accMeters}，如需保存可按「收藏」。`);
     },
     (err) => {
       els.gpsBtn.disabled = false;
-      els.gpsBtnText.textContent = '現時 GPS 位置';
+      els.gpsBtnText.textContent = 'GPS 定位';
       const reason =
         err.code === 1
           ? '請允許瀏覽器存取位置權限'
@@ -1983,10 +2111,59 @@ function bindEvents() {
 
   els.gpsBtn.addEventListener('click', handleGpsLocate);
 
+  // 地圖優先排版：常用分區／篩選抽屜、按需展開列表與地圖空狀態擴大搜尋
+  if (els.toggleQuickHubBtn) {
+    els.toggleQuickHubBtn.addEventListener('click', () => {
+      state.quickHubOpen = !state.quickHubOpen;
+      if (state.quickHubOpen) state.filtersOpen = false;
+      renderDrawerStates();
+      invalidateParkingMapSize();
+    });
+  }
+
+  if (els.toggleFiltersBtn) {
+    els.toggleFiltersBtn.addEventListener('click', () => {
+      state.filtersOpen = !state.filtersOpen;
+      if (state.filtersOpen) state.quickHubOpen = false;
+      renderDrawerStates();
+      invalidateParkingMapSize();
+    });
+  }
+
+  if (els.toggleListBtn) {
+    els.toggleListBtn.addEventListener('click', () => {
+      setListOpen(!state.listOpen, { scroll: !state.listOpen });
+    });
+  }
+
+  if (els.closeListBtn) {
+    els.closeListBtn.addEventListener('click', () => {
+      setListOpen(false);
+      document.getElementById('mapPanel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  if (els.mapExpandRadiusBtn) {
+    els.mapExpandRadiusBtn.addEventListener('click', () => {
+      const nextKm = Number(els.mapExpandRadiusBtn.dataset.nextRadius);
+      if (!Number.isFinite(nextKm)) return;
+      state.radiusKm = nextKm;
+      renderControlTabs();
+      renderCarparkCards();
+      refreshVisiblePredictions();
+      refreshNearbyStreetMeters();
+      refreshVisibleWalkingRoutes();
+    });
+  }
+
   // 收藏目的地表單開關與提交
   els.openSaveFavBtn.addEventListener('click', () => {
     const isHidden = els.saveFavForm.classList.contains('hidden');
     if (isHidden) {
+      state.quickHubOpen = true;
+      state.filtersOpen = false;
+      renderDrawerStates();
+      invalidateParkingMapSize();
       els.favAliasInput.value =
         state.destination.label === '我現時位置' ? '' : state.destination.label;
       els.saveFavCoords.textContent = `${state.destination.lat.toFixed(4)}, ${state.destination.lon.toFixed(4)}`;
@@ -2319,12 +2496,17 @@ function handleMapDestinationPick(destPayload, onlyUpdateLabel = false) {
 
 function scrollToCarparkCard(parkId) {
   if (!parkId) return;
-  const cardEl = document.getElementById(`park-card-${parkId}`);
-  if (!cardEl) return;
-  cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  cardEl.classList.remove('card-map-flash');
-  void cardEl.offsetWidth;
-  cardEl.classList.add('card-map-flash');
+  if (!state.listOpen) {
+    setListOpen(true, { scroll: false });
+  }
+  requestAnimationFrame(() => {
+    const cardEl = document.getElementById(`park-card-${parkId}`);
+    if (!cardEl) return;
+    cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    cardEl.classList.remove('card-map-flash');
+    void cardEl.offsetWidth;
+    cardEl.classList.add('card-map-flash');
+  });
 }
 
 function initApp() {
@@ -2336,6 +2518,8 @@ function initApp() {
   renderEtaControls();
   renderControlTabs();
   renderAiQuickPrompts();
+  renderDrawerStates();
+  renderListToggleUi();
   initParkingMap({
     destination: state.destination,
     radiusKm: state.radiusKm,

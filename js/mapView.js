@@ -36,7 +36,7 @@ let tapPreviewPopup = null;
 const markerByParkId = new Map();
 
 let currentMapState = {
-  isOpen: loadBoolPref(MAP_OPEN_STORAGE_KEY, true),
+  isOpen: true,
   isTall: loadBoolPref(MAP_TALL_STORAGE_KEY, false),
   mapStyle: loadStylePref(), // 'hk_official' | 'dark'
   tapPickMode: false,
@@ -141,7 +141,6 @@ async function reverseGeocodeHkLabel(lat, lon) {
       '';
     const road = addr.road || addr.pedestrian || addr.footway || '';
     const area =
-      addr.Ash ||
       addr.quarter ||
       addr.neighbourhood ||
       addr.suburb ||
@@ -360,7 +359,9 @@ function syncToolbarButtonsUi() {
     toggleMapBtnLabel.textContent = currentMapState.isOpen ? '收起地圖' : '展開地圖';
   }
   if (mapCanvas) {
-    mapCanvas.style.height = currentMapState.isTall ? '460px' : '305px';
+    mapCanvas.style.height = currentMapState.isTall
+      ? 'clamp(500px, 72dvh, 660px)'
+      : 'clamp(360px, 52dvh, 480px)';
   }
   if (styleBtn) {
     styleBtn.textContent =
@@ -558,6 +559,10 @@ export function initParkingMap({ destination, radiusKm, onSelectDestination, onS
     ensureMapInstance();
     setTimeout(() => mapInstance?.invalidateSize(), 80);
   }
+
+  window.addEventListener('resize', () => {
+    mapInstance?.invalidateSize();
+  });
 }
 
 export function updateParkingMapMarkers({
@@ -676,6 +681,11 @@ export function updateParkingMapMarkers({
       updateSearchAreaButtonVisibility();
     }, 320);
   }
+}
+
+export function invalidateParkingMapSize() {
+  if (!mapInstance) return;
+  setTimeout(() => mapInstance.invalidateSize(), 60);
 }
 
 export function focusParkOnMap(parkId) {
