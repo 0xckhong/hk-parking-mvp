@@ -435,6 +435,56 @@ button.map-floating-btn-dark[type] {
   border-color: var(--skin-accent) !important;
 }
 
+/* 地圖左上角：車位 / 時租 切換膠囊 */
+.map-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(11, 17, 30, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.map-mode-pill__btn,
+button.map-mode-pill__btn[type] {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #cbd5e1;
+  background: transparent;
+  border: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.map-mode-pill__btn.is-active,
+button.map-mode-pill__btn.is-active[type] {
+  background: var(--skin-accent) !important;
+  color: var(--skin-accent-fg) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.map-viewport-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  background: rgba(11, 17, 30, 0.86);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
 .map-center-crosshair {
   position: absolute;
   top: 50%;
@@ -470,9 +520,149 @@ button.map-floating-btn-dark[type] {
 
 /* 目的地靶心標記 */
 .hk-dest-icon-wrap,
-.hk-carpark-icon-wrap {
+.hk-carpark-icon-wrap,
+.hk-cluster-icon-wrap {
   background: transparent !important;
   border: none !important;
+}
+
+/* 多層級區域聚類圓圈（放大前顯示區域車場數量，點擊即逐級放大細分） */
+.hk-cluster {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #2584ff 0%, #1558d6 100%);
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  font-family: var(--skin-font-num);
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.48);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hk-cluster:hover {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.62);
+}
+
+.hk-cluster--sm { width: 34px; height: 34px; font-size: 13px; }
+.hk-cluster--md { width: 40px; height: 40px; font-size: 13.5px; }
+.hk-cluster--lg { width: 46px; height: 46px; font-size: 14px; }
+.hk-cluster--meter {
+  background: linear-gradient(145deg, #06b6d4 0%, #0e7490 100%);
+}
+
+/* 中等縮放獨立單點精簡圓章 (zoom 14-15) */
+.hk-pin-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--skin-font-num);
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.hk-pin-dot:hover {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+/* 放大後三層式獨立車場標記（頂部車位/時租膠囊 + 中間 P 圓標 + 底部場名） */
+.hk-pin-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.hk-pin-pill {
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-family: var(--skin-font-num);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.44);
+}
+.hk-pin-pill--rate { background: #1a73e8; }
+.hk-pin-pill--free { background: #059669; }
+.hk-pin-pill--top { background: #ea580c; }
+.hk-pin-pill--green { background: #059669; }
+.hk-pin-pill--amber { background: #d97706; }
+.hk-pin-pill--red { background: #e11d48; }
+.hk-pin-pill--meter { background: #0891b2; }
+.hk-pin-pill--blue { background: #1d4ed8; }
+
+.hk-pin-circle {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--skin-font-num);
+  font-size: 11.5px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.48);
+}
+
+.hk-pin-dot--top,
+.hk-pin-circle--top {
+  background: #ff6b00;
+  box-shadow: 0 0 0 2px rgba(255, 107, 0, 0.35), 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.hk-pin-dot--green,
+.hk-pin-circle--green { background: #10b981; }
+.hk-pin-dot--amber,
+.hk-pin-circle--amber { background: #f59e0b; }
+.hk-pin-dot--red,
+.hk-pin-circle--red { background: #f43f5e; opacity: 0.92; }
+.hk-pin-dot--meter,
+.hk-pin-circle--meter { background: #06b6d4; }
+.hk-pin-dot--blue,
+.hk-pin-circle--blue { background: #1a73e8; }
+
+.hk-pin-name {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+#parkingMapCanvas[data-map-style="dark"] .hk-pin-name {
+  background: rgba(11, 17, 30, 0.92);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .hk-dest-pin {
@@ -661,6 +851,7 @@ button.map-floating-btn-dark[type] {
   color: #7dd3fc;
 }
 .hk-map-popup__vac--green { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.hk-map-popup__vac--yellow,
 .hk-map-popup__vac--amber { background: rgba(245, 158, 11, 0.20); color: #fcd34d; }
 .hk-map-popup__vac--red { background: rgba(244, 63, 94, 0.20); color: #fda4af; }
 

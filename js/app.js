@@ -1286,8 +1286,16 @@ function renderCarparkCards() {
     destination: state.destination,
     radiusKm: state.radiusKm,
     rankedItems: ranked,
+    allItems: pool,
     sortBy: state.sortBy,
-    customDifficultyMap: state.customDifficultyMap
+    customDifficultyMap: state.customDifficultyMap,
+    feeEvalContext: {
+      dayOfWeek,
+      hourSlot,
+      isScheduled: state.arrivalMode === 'scheduled',
+      customFeeNotes: state.customFeeNotes,
+      getCachedFeeFn: getCachedLiveFeeResult
+    }
   });
 
   if (ranked.length === 0) {

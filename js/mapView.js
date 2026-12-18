@@ -18,13 +18,15 @@ import {
   formatDistanceText,
   buildAmapUrl,
   buildAmapNativeUrl,
-  buildGoogleMapsUrl
+  buildGoogleMapsUrl,
+  evaluateEffectiveHourlyFee
 } from './scoring.js';
 import { evaluateCarparkDifficulty } from './difficultyData.js';
 
 const MAP_OPEN_STORAGE_KEY = 'hk_parking_map_open_v1';
 const MAP_STYLE_STORAGE_KEY = 'hk_parking_map_style_v1';
 const MAP_TALL_STORAGE_KEY = 'hk_parking_map_tall_v1';
+const MAP_LABEL_MODE_STORAGE_KEY = 'hk_parking_map_label_mode_v1';
 
 let mapInstance = null;
 let baseLayerGroup = null;
@@ -39,9 +41,17 @@ let currentMapState = {
   isOpen: true,
   isTall: loadBoolPref(MAP_TALL_STORAGE_KEY, false),
   mapStyle: loadStylePref(), // 'hk_official' | 'dark'
+  labelMode: loadLabelModePref(), // 'vacancy' | 'rate'
   tapPickMode: false,
   destination: null,
   radiusKm: 1,
+  allItems: [],
+  allItemsById: new Map(),
+  sortBy: 'smart',
+  customDifficultyMap: {},
+  feeEvalContext: null,
+  feeCache: new Map(),
+  pendingViewportRefresh: false,
   suppressMovePrompt: false,
   onSelectDestination: null,
   onScrollToCard: null
@@ -76,6 +86,16 @@ function loadStylePref() {
     // Ignore
   }
   return 'dark';
+}
+
+function loadLabelModePref() {
+  try {
+    const saved = localStorage.getItem(MAP_LABEL_MODE_STORAGE_KEY);
+    if (saved === 'vacancy' || saved === 'rate') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'vacancy';
 }
 
 function escapeHtml(str = '') {
@@ -227,38 +247,202 @@ function updateSearchAreaButtonVisibility() {
   }
 }
 
-function buildPinText(park, isTopPick, sortBy = 'smart') {
-  const { vacancyEval, feeEval } = park;
-  const prefix = isTopPick ? '★ ' : park.isStreetMeter ? '錶 ' : 'P ';
-  const raw = vacancyEval?.rawVacancy;
-
-  let vacShort = '開放';
-  if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
-    vacShort = raw === 0 ? '滿' : `${raw}`;
-  } else if (vacancyEval?.tone === 'red' || vacancyEval?.tone === 'closed') {
-    vacShort = vacancyEval.mainValue === '暫停' ? '停' : '滿';
-  } else if (vacancyEval?.mainValue === '代客') {
-    vacShort = '代客';
-  } else if (vacancyEval?.mainValue === '有位') {
-    vacShort = '有位';
+function getParkFeeEval(park) {
+  if (!park) return null;
+  if (park.feeEval) return park.feeEval;
+  if (currentMapState.feeCache.has(park.parkId)) {
+    return currentMapState.feeCache.get(park.parkId);
   }
-
-  if (sortBy === 'cheapest' && feeEval?.hasKnownFee) {
-    const star = isTopPick ? '★ ' : '';
-    return `${star}${feeEval.shortPriceText} · ${vacShort}`;
-  }
-
-  return `${prefix}${vacShort}`;
+  const ctx = currentMapState.feeEvalContext || {};
+  const evaluated = evaluateEffectiveHourlyFee(park, {
+    dayOfWeek: ctx.dayOfWeek ?? 1,
+    hourSlot: ctx.hourSlot ?? 28,
+    isScheduled: Boolean(ctx.isScheduled),
+    customNote: ctx.customFeeNotes?.[park.parkId] || null,
+    liveCachedFee:
+      typeof ctx.getCachedFeeFn === 'function' ? ctx.getCachedFeeFn(park.parkId) : null
+  });
+  currentMapState.feeCache.set(park.parkId, evaluated);
+  return evaluated;
 }
 
-function getPinToneClass(park, isTopPick) {
-  if (isTopPick) return 'hk-pin--top';
+function getVacancyToneKey(park, isTopPick) {
+  if (isTopPick) return 'top';
   const tone = park.vacancyEval?.tone;
-  if (tone === 'red') return 'hk-pin--red';
-  if (tone === 'amber') return 'hk-pin--amber';
-  if (park.isStreetMeter && tone === 'green') return 'hk-pin--meter';
-  if (tone === 'green') return 'hk-pin--green';
-  return 'hk-pin--blue';
+  if (tone === 'red' || tone === 'closed') return 'red';
+  if (tone === 'yellow' || tone === 'amber') return 'amber';
+  if (park.isStreetMeter && (tone === 'green' || tone === 'teal')) return 'meter';
+  if (tone === 'green' || tone === 'teal') return 'green';
+  return 'blue';
+}
+
+function formatCompactParkName(name = '') {
+  const trimmed = String(name).trim();
+  const idx = trimmed.search(/[（(]/);
+  if (idx >= 4) {
+    return trimmed.slice(0, idx).trim();
+  }
+  return trimmed;
+}
+
+function buildVacancyPill(park, isTopPick) {
+  const { vacancyEval } = park;
+  const toneKey = getVacancyToneKey(park, isTopPick);
+  const raw = vacancyEval?.rawVacancy;
+
+  if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
+    if (raw === 0) return { text: '已滿', pillTone: 'red' };
+    return {
+      text: park.isStreetMeter ? `${raw}錶` : `${raw}位`,
+      pillTone: toneKey
+    };
+  }
+  if (vacancyEval?.tone === 'red' || vacancyEval?.tone === 'closed') {
+    return {
+      text: vacancyEval.mainValue === '暫停' ? '暫停' : '已滿',
+      pillTone: 'red'
+    };
+  }
+  if (vacancyEval?.mainValue === '代客') {
+    return { text: '代客', pillTone: 'blue' };
+  }
+  if (vacancyEval?.mainValue === '有位') {
+    return { text: '有位', pillTone: isTopPick ? 'top' : 'green' };
+  }
+  return { text: '開放', pillTone: isTopPick ? 'top' : 'blue' };
+}
+
+function buildRatePill(park) {
+  const feeEval = getParkFeeEval(park);
+  if (feeEval?.hasKnownFee && feeEval.shortPriceText) {
+    return {
+      text: feeEval.shortPriceText,
+      pillTone: feeEval.isFreePeriod ? 'free' : 'rate'
+    };
+  }
+  if (park.isValetOnly) {
+    return { text: '代客', pillTone: 'blue' };
+  }
+  return null;
+}
+
+function getClusterCellPx(zoom) {
+  if (zoom <= 11) return 110;
+  if (zoom === 12) return 100;
+  if (zoom === 13) return 92;
+  if (zoom === 14) return 78;
+  if (zoom === 15) return 64;
+  if (zoom === 16) return 30;
+  if (zoom === 17) return 18;
+  return 0;
+}
+
+function clusterVisibleItems(items, map, zoom) {
+  if (!Array.isArray(items) || items.length === 0 || !map || typeof window.L === 'undefined') {
+    return { clusters: [], strictVisibleCount: 0 };
+  }
+  const L = window.L;
+  const strictBounds = map.getBounds();
+  const paddedBounds = strictBounds.pad(0.28);
+
+  let strictVisibleCount = 0;
+  const visible = [];
+  for (const item of items) {
+    if (!Number.isFinite(item.latitude) || !Number.isFinite(item.longitude)) continue;
+    const latLng = [item.latitude, item.longitude];
+    if (paddedBounds.contains(latLng)) {
+      visible.push(item);
+      if (strictBounds.contains(latLng)) {
+        strictVisibleCount += 1;
+      }
+    }
+  }
+
+  const cellPx = getClusterCellPx(zoom);
+  if (cellPx === 0) {
+    // Zoom >= 18: 全部散開顯示，極重疊座標自動圍繞微移免互相遮擋
+    const projected = visible.map((item) => ({
+      item,
+      pt: map.project([item.latitude, item.longitude], zoom)
+    }));
+    const usedBuckets = new Map();
+    const clusters = [];
+    for (const entry of projected) {
+      const key = `${Math.round(entry.pt.x / 6)}:${Math.round(entry.pt.y / 6)}`;
+      const dupIdx = usedBuckets.get(key) || 0;
+      usedBuckets.set(key, dupIdx + 1);
+      let finalPt = entry.pt;
+      if (dupIdx > 0) {
+        const angle = (dupIdx * 2 * Math.PI) / 6;
+        finalPt = L.point(
+          entry.pt.x + Math.cos(angle) * 16,
+          entry.pt.y + Math.sin(angle) * 16
+        );
+      }
+      clusters.push({
+        latLng: map.unproject(finalPt, zoom),
+        items: [entry.item]
+      });
+    }
+    return { clusters, strictVisibleCount };
+  }
+
+  const gridBuckets = new Map();
+  for (const item of visible) {
+    const pt = map.project([item.latitude, item.longitude], zoom);
+    const gx = Math.floor(pt.x / cellPx);
+    const gy = Math.floor(pt.y / cellPx);
+    const key = `${gx}:${gy}`;
+    let bucket = gridBuckets.get(key);
+    if (!bucket) {
+      bucket = { key, sumX: 0, sumY: 0, items: [] };
+      gridBuckets.set(key, bucket);
+    }
+    bucket.sumX += pt.x;
+    bucket.sumY += pt.y;
+    bucket.items.push(item);
+  }
+
+  const rawClusters = Array.from(gridBuckets.values()).map((b) => ({
+    key: b.key,
+    x: b.sumX / b.items.length,
+    y: b.sumY / b.items.length,
+    items: b.items
+  }));
+  rawClusters.sort((a, b) => b.items.length - a.items.length || a.key.localeCompare(b.key));
+
+  const mergeDistPx = cellPx * 0.62;
+  const mergedClusters = [];
+  for (const bucket of rawClusters) {
+    let target = null;
+    for (const existing of mergedClusters) {
+      if (Math.hypot(existing.x - bucket.x, existing.y - bucket.y) < mergeDistPx) {
+        target = existing;
+        break;
+      }
+    }
+    if (target) {
+      const aLen = target.items.length;
+      const bLen = bucket.items.length;
+      target.x = (target.x * aLen + bucket.x * bLen) / (aLen + bLen);
+      target.y = (target.y * aLen + bucket.y * bLen) / (aLen + bLen);
+      target.items.push(...bucket.items);
+    } else {
+      mergedClusters.push({
+        x: bucket.x,
+        y: bucket.y,
+        items: [...bucket.items]
+      });
+    }
+  }
+
+  return {
+    clusters: mergedClusters.map((c) => ({
+      latLng: map.unproject(L.point(c.x, c.y), zoom),
+      items: c.items
+    })),
+    strictVisibleCount
+  };
 }
 
 function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
@@ -280,15 +464,25 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
         : `${vacancyEval.rawVacancy} 位`
       : vacancyEval?.mainValue || '開放';
 
-  const walkText = formatDistanceText(park.walkDistKm ?? park.distKm ?? 0);
-  const walkMin = park.walkMinutes ?? Math.max(1, Math.round(((park.distKm || 0) * 1.32) / 0.075));
+  const distKm = Number.isFinite(park.distKm)
+    ? park.distKm
+    : currentMapState.destination
+      ? calculateHaversineKm(
+          currentMapState.destination.lat,
+          currentMapState.destination.lon,
+          park.latitude,
+          park.longitude
+        )
+      : 0;
+  const walkText = formatDistanceText(park.walkDistKm ?? distKm);
+  const walkMin = park.walkMinutes ?? Math.max(1, Math.round((distKm * 1.32) / 0.075));
 
   const diffInfo = !park.isStreetMeter
     ? evaluateCarparkDifficulty(park, customDifficultyMap)
     : null;
 
   const metaChips = [
-    `步程 ~${walkText} (${walkMin}分鐘)`,
+    `距離目的地 ~${walkText} (${walkMin}分鐘步程)`,
     park.isStreetMeter
       ? '路邊咪錶'
       : park.isValetOnly
@@ -304,18 +498,23 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
     diffInfo ? diffInfo.shortLabel || diffInfo.badgeText : null
   ].filter(Boolean);
 
+  const feeEval = getParkFeeEval(park);
   const feeSummary = park.hourlyRateText
     ? park.hourlyRateText.slice(0, 56) + (park.hourlyRateText.length > 56 ? '…' : '')
-    : park.feeEval?.hasKnownFee
-      ? park.feeEval.badgeText
+    : feeEval?.hasKnownFee
+      ? feeEval.badgeText
       : park.isStreetMeter
         ? '$4 / 15分鐘（折合 $16/hr）'
         : '';
 
   const topCrownText =
     isTopPick && park.isCheapestPick
-      ? `最平 ${park.feeEval?.shortPriceText || ''}`.trim()
+      ? `最平 ${feeEval?.shortPriceText || ''}`.trim()
       : '首選';
+
+  const thirdActionBtn = park.inCurrentList
+    ? `<button type="button" data-map-jump-card="${escapeHtml(park.parkId)}" class="hk-map-popup__btn hk-map-popup__btn--sec">詳情 ↓</button>`
+    : `<button type="button" data-map-set-dest="${park.latitude},${park.longitude},${escapeHtml(formatCompactParkName(park.name))}" class="hk-map-popup__btn hk-map-popup__btn--sec">🎯 搜呢區</button>`;
 
   return `
     <div class="hk-map-popup">
@@ -337,10 +536,196 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
       <div class="hk-map-popup__actions">
         <a href="${escapeHtml(amapHref)}" ${amapTargetAttrs} class="hk-map-popup__btn hk-map-popup__btn--primary">高德路線</a>
         <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" class="hk-map-popup__btn hk-map-popup__btn--sec">Google</a>
-        <button type="button" data-map-jump-card="${escapeHtml(park.parkId)}" class="hk-map-popup__btn hk-map-popup__btn--sec">詳情 ↓</button>
+        ${thirdActionBtn}
       </div>
     </div>
   `;
+}
+
+function syncLabelModeUi() {
+  const toggleWrap = document.getElementById('mapLabelModeToggle');
+  if (toggleWrap) {
+    const btns = toggleWrap.querySelectorAll('[data-map-label-mode]');
+    btns.forEach((btn) => {
+      const mode = btn.getAttribute('data-map-label-mode');
+      const isActive = mode === currentMapState.labelMode;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
+  const legendHint = document.getElementById('mapLegendModeHint');
+  if (legendHint) {
+    legendHint.textContent =
+      currentMapState.labelMode === 'rate'
+        ? '放大睇各場即時時租 · 點標記開路線'
+        : '放大睇各場即時空位 · 點標記開路線';
+  }
+}
+
+function syncViewportBadge(zoom, strictVisibleCount) {
+  const badge = document.getElementById('mapViewportBadge');
+  if (!badge) return;
+  if (!currentMapState.isOpen || strictVisibleCount <= 0) {
+    badge.classList.add('hidden');
+    return;
+  }
+  badge.classList.remove('hidden');
+  if (zoom <= 13) {
+    badge.textContent = `全區 ${strictVisibleCount} 場 · 點數字放大`;
+  } else if (zoom <= 15) {
+    badge.textContent = `視窗 ${strictVisibleCount} 場 · 再放大睇名稱`;
+  } else {
+    badge.textContent = `視窗 ${strictVisibleCount} 場 · ${
+      currentMapState.labelMode === 'rate' ? '顯示時租' : '顯示車位'
+    }`;
+  }
+}
+
+function renderViewportClustersAndMarkers() {
+  if (
+    !mapInstance ||
+    !markersLayerGroup ||
+    !currentMapState.isOpen ||
+    typeof window.L === 'undefined'
+  ) {
+    return;
+  }
+  const L = window.L;
+  markersLayerGroup.clearLayers();
+  markerByParkId.clear();
+
+  const zoom = mapInstance.getZoom();
+  const { clusters, strictVisibleCount } = clusterVisibleItems(
+    currentMapState.allItems,
+    mapInstance,
+    zoom
+  );
+
+  syncViewportBadge(zoom, strictVisibleCount);
+
+  for (const cluster of clusters) {
+    const count = cluster.items.length;
+
+    // 1. 區域聚類圓圈：多車場聚合，或 Zoom <= 13 時單場亦以精簡數字圓點顯示以免遮擋街道
+    if (count >= 2 || (count === 1 && zoom <= 13)) {
+      const sizeClass =
+        count >= 50
+          ? 'hk-cluster--lg'
+          : count >= 10
+            ? 'hk-cluster--md'
+            : 'hk-cluster--sm';
+      const meterOnlyClass = cluster.items.every((p) => p.isStreetMeter)
+        ? ' hk-cluster--meter'
+        : '';
+
+      const icon = L.divIcon({
+        className: 'hk-cluster-icon-wrap',
+        html: `<div class="hk-cluster ${sizeClass}${meterOnlyClass}" aria-label="區域內有 ${count} 個場地">${count}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+
+      const clusterMarker = L.marker([cluster.latLng.lat, cluster.latLng.lng], {
+        icon,
+        zIndexOffset: 500 + Math.min(400, count)
+      });
+
+      clusterMarker.on('click', () => {
+        if (!mapInstance) return;
+        const curZoom = mapInstance.getZoom();
+        if (count === 1) {
+          mapInstance.setView(cluster.latLng, Math.max(curZoom + 2, 16), { animate: true });
+          return;
+        }
+        const bounds = L.latLngBounds(
+          cluster.items.map((p) => [p.latitude, p.longitude])
+        );
+        const spanLat = Math.abs(bounds.getNorth() - bounds.getSouth());
+        const spanLon = Math.abs(bounds.getEast() - bounds.getWest());
+        if ((spanLat < 0.0005 && spanLon < 0.0005) || curZoom >= 16) {
+          mapInstance.setView(cluster.latLng, Math.min(18, curZoom + 2), {
+            animate: true
+          });
+          return;
+        }
+        const boundsZoom = mapInstance.getBoundsZoom(bounds, false, [44, 44]);
+        const targetZoom = Math.min(
+          18,
+          Math.max(curZoom + 1, Math.min(curZoom + 2, boundsZoom))
+        );
+        mapInstance.setView(bounds.getCenter(), targetZoom, { animate: true });
+      });
+
+      clusterMarker.addTo(markersLayerGroup);
+      continue;
+    }
+
+    // 2. 獨立單一車場／咪錶顯示
+    const park = cluster.items[0];
+    if (!park) continue;
+
+    const isTopPick = Boolean(park._isTopPick);
+    const toneKey = getVacancyToneKey(park, isTopPick);
+    const circleSymbol = isTopPick ? '★' : park.isStreetMeter ? '錶' : 'P';
+
+    let icon;
+    if (zoom <= 15) {
+      // 中等縮放 (Zoom 14-15)：顯示乾淨 P／錶 圓點，保持版面簡潔
+      icon = L.divIcon({
+        className: 'hk-carpark-icon-wrap',
+        html: `<div class="hk-pin-dot hk-pin-dot--${toneKey}">${circleSymbol}</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        popupAnchor: [0, -16]
+      });
+    } else {
+      // 放大視角 (Zoom >= 16)：顯示三層式獨立標記（車位/時租膠囊 + P 圓標 + 場名）
+      const pill =
+        currentMapState.labelMode === 'rate'
+          ? buildRatePill(park)
+          : buildVacancyPill(park, isTopPick);
+      const pillHtml = pill
+        ? `<span class="hk-pin-pill hk-pin-pill--${pill.pillTone}">${escapeHtml(
+            pill.text
+          )}</span>`
+        : '';
+      const compactName = formatCompactParkName(park.name);
+
+      icon = L.divIcon({
+        className: 'hk-carpark-icon-wrap',
+        html: `<div class="hk-pin-stack">
+                 ${pillHtml}
+                 <span class="hk-pin-circle hk-pin-circle--${toneKey}">${circleSymbol}</span>
+                 <span class="hk-pin-name">${escapeHtml(compactName)}</span>
+               </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+        popupAnchor: [0, -26]
+      });
+    }
+
+    const marker = L.marker([park.latitude, park.longitude], {
+      icon,
+      riseOnHover: true,
+      zIndexOffset: isTopPick
+        ? 950
+        : park.inCurrentList
+          ? Math.max(200, 750 - (park._rankIndex || 0) * 6)
+          : 120
+    });
+
+    marker.bindPopup(
+      () => buildPopupHtml(park, isTopPick, currentMapState.customDifficultyMap),
+      {
+        maxWidth: 275,
+        minWidth: 225,
+        className: 'hk-leaflet-popup'
+      }
+    );
+
+    marker.addTo(markersLayerGroup);
+    markerByParkId.set(park.parkId, marker);
+  }
 }
 
 function syncToolbarButtonsUi() {
@@ -403,8 +788,19 @@ function ensureMapInstance() {
   applyTileLayers(currentMapState.mapStyle);
   markersLayerGroup = L.layerGroup().addTo(mapInstance);
 
+  mapInstance.on('zoomend', () => {
+    currentMapState.pendingViewportRefresh = false;
+    renderViewportClustersAndMarkers();
+    updateSearchAreaButtonVisibility();
+  });
+
   mapInstance.on('moveend', () => {
     updateSearchAreaButtonVisibility();
+    if (mapInstance._popup) {
+      currentMapState.pendingViewportRefresh = true;
+    } else {
+      renderViewportClustersAndMarkers();
+    }
   });
 
   mapInstance.on('popupopen', () => {
@@ -413,6 +809,10 @@ function ensureMapInstance() {
 
   mapInstance.on('popupclose', () => {
     updateSearchAreaButtonVisibility();
+    if (currentMapState.pendingViewportRefresh) {
+      currentMapState.pendingViewportRefresh = false;
+      renderViewportClustersAndMarkers();
+    }
   });
 
   // 點擊地圖空白處：若開啟咗「點圖選點」即刻切換目的地；否則彈出輕量「🎯 設此處為目的地搵位」確認氣泡
@@ -454,6 +854,32 @@ function ensureMapInstance() {
       return;
     }
 
+    const setDestBtn = e.target.closest('[data-map-set-dest]');
+    if (setDestBtn) {
+      const raw = setDestBtn.getAttribute('data-map-set-dest') || '';
+      const firstComma = raw.indexOf(',');
+      const secondComma = raw.indexOf(',', firstComma + 1);
+      if (firstComma !== -1 && secondComma !== -1) {
+        const lat = Number(raw.slice(0, firstComma));
+        const lon = Number(raw.slice(firstComma + 1, secondComma));
+        const label = raw.slice(secondComma + 1).trim();
+        if (mapInstance) mapInstance.closePopup();
+        if (Number.isFinite(lat) && Number.isFinite(lon) && typeof currentMapState.onSelectDestination === 'function') {
+          currentMapState.onSelectDestination(
+            {
+              label: label || '地圖選點',
+              lat,
+              lon,
+              source: 'map',
+              isResolvedLabel: true
+            },
+            false
+          );
+        }
+      }
+      return;
+    }
+
     const pickBtn = e.target.closest('[data-map-confirm-pick]');
     if (pickBtn) {
       const raw = pickBtn.getAttribute('data-map-confirm-pick') || '';
@@ -480,6 +906,26 @@ export function initParkingMap({ destination, radiusKm, onSelectDestination, onS
   currentMapState.onScrollToCard = onScrollToCard;
 
   syncToolbarButtonsUi();
+  syncLabelModeUi();
+
+  const labelModeToggle = document.getElementById('mapLabelModeToggle');
+  if (labelModeToggle) {
+    labelModeToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-map-label-mode]');
+      if (!btn) return;
+      const nextMode = btn.getAttribute('data-map-label-mode');
+      if (nextMode !== 'vacancy' && nextMode !== 'rate') return;
+      if (nextMode === currentMapState.labelMode) return;
+      currentMapState.labelMode = nextMode;
+      try {
+        localStorage.setItem(MAP_LABEL_MODE_STORAGE_KEY, nextMode);
+      } catch {
+        // Ignore
+      }
+      syncLabelModeUi();
+      renderViewportClustersAndMarkers();
+    });
+  }
 
   const toggleMapBtn = document.getElementById('toggleMapBtn');
   if (toggleMapBtn) {
@@ -569,14 +1015,60 @@ export function updateParkingMapMarkers({
   destination,
   radiusKm,
   rankedItems = [],
+  allItems = null,
   sortBy = 'smart',
   customDifficultyMap = {},
+  feeEvalContext = null,
   recenter = false
 }) {
   const prevDest = currentMapState.destination;
   const prevRadius = currentMapState.radiusKm;
   currentMapState.destination = destination;
   currentMapState.radiusKm = radiusKm;
+  currentMapState.sortBy = sortBy;
+  currentMapState.customDifficultyMap = customDifficultyMap;
+  currentMapState.feeEvalContext = feeEvalContext;
+  currentMapState.feeCache.clear();
+
+  const rankedById = new Map();
+  rankedItems.forEach((park, index) => {
+    if (!park?.parkId) return;
+    const isTopPick =
+      sortBy === 'cheapest'
+        ? Boolean(park.isCheapestPick)
+        : (sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
+          Boolean(park.isTopPick);
+    rankedById.set(park.parkId, {
+      ...park,
+      inCurrentList: true,
+      _rankIndex: index,
+      _isTopPick: isTopPick
+    });
+  });
+
+  const combinedPool = Array.isArray(allItems) && allItems.length > 0 ? allItems : rankedItems;
+  const mergedById = new Map();
+  for (const item of combinedPool) {
+    if (!item?.parkId || mergedById.has(item.parkId)) continue;
+    const rankedMatch = rankedById.get(item.parkId);
+    if (rankedMatch) {
+      mergedById.set(item.parkId, rankedMatch);
+    } else {
+      mergedById.set(item.parkId, {
+        ...item,
+        inCurrentList: false,
+        _rankIndex: 9999,
+        _isTopPick: false
+      });
+    }
+  }
+  for (const [parkId, rankedItem] of rankedById.entries()) {
+    if (!mergedById.has(parkId)) {
+      mergedById.set(parkId, rankedItem);
+    }
+  }
+  currentMapState.allItems = Array.from(mergedById.values());
+  currentMapState.allItemsById = mergedById;
 
   if (!currentMapState.isOpen) return;
   const map = ensureMapInstance();
@@ -630,45 +1122,8 @@ export function updateParkingMapMarkers({
     }).addTo(map);
   }
 
-  // 重新繪製附近停車場及路邊咪錶標記
-  markersLayerGroup.clearLayers();
-  markerByParkId.clear();
-
-  rankedItems.forEach((park, index) => {
-    if (!Number.isFinite(park.latitude) || !Number.isFinite(park.longitude)) return;
-
-    const isTopPick =
-      sortBy === 'cheapest'
-        ? Boolean(park.isCheapestPick)
-        : (sortBy === 'smart' && index === 0 && park.effectiveVacancyScore > 0) ||
-          Boolean(park.isTopPick);
-    const pinText = buildPinText(park, isTopPick, sortBy);
-    const toneClass = getPinToneClass(park, isTopPick);
-
-    const icon = L.divIcon({
-      className: 'hk-carpark-icon-wrap',
-      html: `<div class="hk-pin ${toneClass}">
-               <span class="hk-pin__text">${escapeHtml(pinText)}</span>
-             </div>`,
-      iconSize: null,
-      iconAnchor: [28, 30],
-      popupAnchor: [0, -28]
-    });
-
-    const marker = L.marker([park.latitude, park.longitude], {
-      icon,
-      zIndexOffset: isTopPick ? 950 : Math.max(100, 700 - index * 8)
-    });
-
-    marker.bindPopup(buildPopupHtml(park, isTopPick, customDifficultyMap), {
-      maxWidth: 275,
-      minWidth: 225,
-      className: 'hk-leaflet-popup'
-    });
-
-    marker.addTo(markersLayerGroup);
-    markerByParkId.set(park.parkId, marker);
-  });
+  // 即時渲染目前地圖視窗內的聚類／個別車場標記
+  renderViewportClustersAndMarkers();
 
   if (recenter || destChanged || radiusChanged) {
     currentMapState.suppressMovePrompt = true;
@@ -677,6 +1132,7 @@ export function updateParkingMapMarkers({
     });
     setTimeout(() => {
       map.invalidateSize();
+      renderViewportClustersAndMarkers();
       currentMapState.suppressMovePrompt = false;
       updateSearchAreaButtonVisibility();
     }, 320);
@@ -705,16 +1161,21 @@ export function focusParkOnMap(parkId) {
 
   setTimeout(() => {
     map.invalidateSize();
+    const park = currentMapState.allItemsById.get(parkId);
+    if (park && Number.isFinite(park.latitude) && Number.isFinite(park.longitude)) {
+      currentMapState.suppressMovePrompt = true;
+      map.setView([park.latitude, park.longitude], Math.max(map.getZoom(), 17), {
+        animate: false
+      });
+      renderViewportClustersAndMarkers();
+    }
     const marker = markerByParkId.get(parkId);
     if (marker) {
-      const latLng = marker.getLatLng();
-      currentMapState.suppressMovePrompt = true;
-      map.setView(latLng, Math.max(map.getZoom(), 17), { animate: false });
       marker.openPopup();
-      setTimeout(() => {
-        currentMapState.suppressMovePrompt = false;
-        updateSearchAreaButtonVisibility();
-      }, 350);
     }
+    setTimeout(() => {
+      currentMapState.suppressMovePrompt = false;
+      updateSearchAreaButtonVisibility();
+    }, 350);
   }, 90);
 }
