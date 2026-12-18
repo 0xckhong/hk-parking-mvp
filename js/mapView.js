@@ -268,6 +268,7 @@ function getParkFeeEval(park) {
 
 function getVacancyToneKey(park, isTopPick) {
   if (isTopPick) return 'top';
+  if (park.isLandsdRegistry) return 'gray';
   const tone = park.vacancyEval?.tone;
   if (tone === 'red' || tone === 'closed') return 'red';
   if (tone === 'yellow' || tone === 'amber') return 'amber';
@@ -305,6 +306,9 @@ function buildVacancyPill(park, isTopPick) {
   }
   if (vacancyEval?.mainValue === '代客') {
     return { text: '代客', pillTone: 'blue' };
+  }
+  if (park.isLandsdRegistry) {
+    return { text: '登記', pillTone: 'gray' };
   }
   if (vacancyEval?.mainValue === '有位') {
     return { text: '有位', pillTone: isTopPick ? 'top' : 'green' };

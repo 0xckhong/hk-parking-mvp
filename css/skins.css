@@ -610,6 +610,9 @@ button.map-mode-pill__btn.is-active[type] {
 .hk-pin-pill--red { background: #e11d48; }
 .hk-pin-pill--meter { background: #0891b2; }
 .hk-pin-pill--blue { background: #1d4ed8; }
+.hk-pin-pill--gray { background: #64748b; }
+.hk-pin-dot--gray,
+.hk-pin-circle--gray { background: #64748b; opacity: 0.9; }
 
 .hk-pin-circle {
   width: 26px;

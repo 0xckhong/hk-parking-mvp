@@ -21,6 +21,7 @@ import {
 } from './hkIslandData.js';
 import { CURATED_HK_HOTEL_CARPARKS } from './hotelData.js';
 import { CURATED_HK_EXTRA_CARPARKS } from './hkExtraCarparksData.js';
+import { IGEOCOM_CARPARK_ROWS } from './igeocomCarparksData.js';
 import { searchLoadedMeterStreets } from './meters.js';
 
 let cachedInfoList = null;
@@ -638,10 +639,66 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     }
   }
 
+  // 地政總署 iGeoCom 全港登記停車場補盲（只有位置及名稱，無收費／即時空位）：運行時再剔除 80 米內已有場地，防政府名單新增後重複
+  const IGEOCOM_DEDUPE_KM = 0.08;
+  const SUB_TYPE_LABEL = { I: '室內停車場', O: '露天停車場', M: '多層停車場' };
+  let landsdCount = 0;
+  const baseMergedSnapshot = merged.slice();
+  for (const row of IGEOCOM_CARPARK_ROWS) {
+    const [parkId, zhName, enName, subType, district, address, lat, lon] = row;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const tooClose = baseMergedSnapshot.some(
+      (p) => calculateHaversineKm(lat, lon, p.latitude, p.longitude) <= IGEOCOM_DEDUPE_KM
+    );
+    if (tooClose) continue;
+    landsdCount += 1;
+    const displayName = /停車場|car\s*park/i.test(zhName) ? zhName : `${zhName}停車場`;
+    const typeLabel = SUB_TYPE_LABEL[subType] || '停車場';
+    merged.push({
+      parkId,
+      name: displayName,
+      aliases: [zhName, enName].filter(Boolean),
+      mtrStation: null,
+      isMtrParkAndRide: false,
+      isHotelCarpark: false,
+      isValetOnly: false,
+      isHospitalCarpark: false,
+      isLandsdRegistry: true,
+      displayAddress: address || district || '',
+      district: district || '',
+      latitude: lat,
+      longitude: lon,
+      openingStatus: 'OPEN',
+      openingHoursText: null,
+      heightLimit: null,
+      isOpenAirHeight: subType === 'O',
+      totalSpaces: null,
+      extraDetails: {
+        nature: `地政總署登記${typeLabel}（未確認是否開放公眾時租）`,
+        totalSpaces: null
+      },
+      lastUpdate: null,
+      hourlyRateText: null,
+      privilegeText: null,
+      isCuratedSupplement: true,
+      vacancyEval: {
+        label: '地政總署登記車場（無即時API）',
+        score: 2,
+        tone: 'gray',
+        mainValue: '登記',
+        unitText: typeLabel,
+        vacancySortKey: -6,
+        rawVacancy: -1,
+        vacancyType: 'LANDSD'
+      }
+    });
+  }
+
   return {
     carparks: merged,
-    govCount: merged.length - supplementedCount,
+    govCount: merged.length - supplementedCount - landsdCount,
     supplementedCount,
+    landsdCount,
     totalInfoCount: infoResults.length,
     totalVacancyCount: vacancyResults.length,
     syncedAt: new Date()
