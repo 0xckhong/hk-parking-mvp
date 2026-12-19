@@ -442,7 +442,7 @@ function updateHeaderSyncSummary() {
   if (!state.syncedAt) return;
   const meterSuffix =
     FEATURE_FLAGS.enableStreetMeters && state.streetMeters.length > 0
-      ? ' + 雷達咪錶'
+      ? ` + ${state.streetMeters.length} 組錶位`
       : '';
   els.syncStatusText.textContent = `已同步 ${formatTimeHHMMSS(state.syncedAt)} · 全港 ${state.carparks.length} 場${meterSuffix}`;
 }
@@ -598,7 +598,7 @@ function setActiveCategory(catId, { jumpToMap = false } = {}) {
     catId === 'carpark' ? 'carpark' : catId === 'meter' ? 'meter' : 'all';
 
   if (
-    (catId === 'meter' || catId === 'night') &&
+    (catId === 'meter' || catId === 'night' || catId === 'all') &&
     FEATURE_FLAGS.enableStreetMeters &&
     state.streetMeters.length === 0 &&
     !state.metersLoading
@@ -1726,6 +1726,28 @@ function renderCarparkCards() {
     pool.length === 0 &&
     (state.isSyncing || (state.venueType === 'meter' && state.metersLoading))
   ) {
+    if (state.venueType === 'meter' && state.metersLoading) {
+      updateParkingMapMarkers({
+        destination: state.destination,
+        radiusKm: state.radiusKm,
+        rankedItems: [],
+        allItems: [],
+        activeCategory: state.activeCategory,
+        arrivalMode: state.arrivalMode,
+        predictionsMap: state.predictionsMap,
+        sortBy: state.sortBy,
+        customDifficultyMap: state.customDifficultyMap
+      });
+      if (els.mapEmptyOverlay) {
+        els.mapEmptyOverlay.classList.remove('hidden');
+        if (els.mapEmptyText) {
+          els.mapEmptyText.textContent = '正在載入全港 17,000+ 路邊雷達錶位...';
+        }
+        if (els.mapExpandRadiusBtn) {
+          els.mapExpandRadiusBtn.classList.add('hidden');
+        }
+      }
+    }
     renderSkeletonCards();
     return;
   }
@@ -1812,18 +1834,35 @@ function renderCarparkCards() {
 
   if (ranked.length === 0) {
     const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
+    const isMeterWithAllHkLoaded =
+      state.activeCategory === 'meter' && state.streetMeters.length > 0;
+    const isMeterFetchEmpty =
+      state.activeCategory === 'meter' && state.streetMeters.length === 0 && !state.metersLoading;
     if (els.mapEmptyOverlay && !state.isSyncing) {
-      els.mapEmptyOverlay.classList.remove('hidden');
-      if (els.mapEmptyText) {
-        els.mapEmptyText.textContent = `附近 ${radiusLabel} 內暫無收錄車位`;
-      }
-      if (els.mapExpandRadiusBtn) {
-        if (nextRadius) {
-          els.mapExpandRadiusBtn.textContent = `擴大至 ${nextRadius.label}`;
-          els.mapExpandRadiusBtn.dataset.nextRadius = String(nextRadius.km);
-          els.mapExpandRadiusBtn.classList.remove('hidden');
-        } else {
-          els.mapExpandRadiusBtn.classList.add('hidden');
+      // 全港錶位已載入時，唔再用遮罩阻住地圖操作，方便用戶直接拖圖睇其他區錶位
+      if (isMeterWithAllHkLoaded && !nextRadius) {
+        els.mapEmptyOverlay.classList.add('hidden');
+      } else {
+        els.mapEmptyOverlay.classList.remove('hidden');
+        if (els.mapEmptyText) {
+          els.mapEmptyText.textContent = isMeterFetchEmpty
+            ? '暫未能載入運輸署路邊錶位，請重試'
+            : isMeterWithAllHkLoaded
+              ? `目的地 ${radiusLabel} 內暫無路邊錶位（拖圖可睇全港錶位）`
+              : `附近 ${radiusLabel} 內暫無收錄車位`;
+        }
+        if (els.mapExpandRadiusBtn) {
+          if (isMeterFetchEmpty) {
+            els.mapExpandRadiusBtn.textContent = '重新載入錶位';
+            els.mapExpandRadiusBtn.dataset.nextRadius = 'retry_meters';
+            els.mapExpandRadiusBtn.classList.remove('hidden');
+          } else if (nextRadius) {
+            els.mapExpandRadiusBtn.textContent = `擴大至 ${nextRadius.label}`;
+            els.mapExpandRadiusBtn.dataset.nextRadius = String(nextRadius.km);
+            els.mapExpandRadiusBtn.classList.remove('hidden');
+          } else {
+            els.mapExpandRadiusBtn.classList.add('hidden');
+          }
         }
       }
     }
@@ -2695,6 +2734,10 @@ function bindEvents() {
 
   if (els.mapExpandRadiusBtn) {
     els.mapExpandRadiusBtn.addEventListener('click', () => {
+      if (els.mapExpandRadiusBtn.dataset.nextRadius === 'retry_meters') {
+        refreshNearbyStreetMeters({ forceRefresh: true });
+        return;
+      }
       const nextKm = Number(els.mapExpandRadiusBtn.dataset.nextRadius);
       if (!Number.isFinite(nextKm)) return;
       state.radiusKm = nextKm;

@@ -81,18 +81,27 @@ function splitCsvLine(line) {
   return cols;
 }
 
-async function fetchTextWithTimeout(url, timeoutMs = 15000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+async function fetchTextWithTimeout(url, timeoutMs = 25000, retries = 2) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return await res.text();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    return await res.text();
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr || new Error('拉取咪錶數據失敗');
 }
 
 /**
@@ -283,7 +292,11 @@ function buildStaticMeterClusters(spaces) {
 async function ensureStaticMeterClustersLoaded() {
   if (cachedStaticClusters) return cachedStaticClusters;
   if (!staticClustersPromise) {
-    staticClustersPromise = fetchTextWithTimeout(HK_STREET_METER_ENDPOINTS.spaceInfoCsv, 18000)
+    staticClustersPromise = fetchTextWithTimeout(
+      HK_STREET_METER_ENDPOINTS.spaceInfoCsv,
+      28000,
+      2
+    )
       .then((csv) => {
         const parsedSpaces = parseMeterSpaceInfoCsv(csv);
         const clusters = buildStaticMeterClusters(parsedSpaces);
@@ -311,7 +324,8 @@ async function ensureLiveOccupancyLoaded({ forceRefresh = false } = {}) {
 
   const csv = await fetchTextWithTimeout(
     `${HK_STREET_METER_ENDPOINTS.realTimeOccupancyCsv}?t=${Math.floor(now / 30000)}`,
-    12000
+    18000,
+    2
   );
   const parsed = parseMeterOccupancyCsv(csv);
   if (parsed.size > 0) {
@@ -387,13 +401,14 @@ function evaluateStreetMeterVacancy(vacantCount, activeRadarCount, totalSpaces) 
 }
 
 /**
- * 查詢目的地附近之新式路邊咪錶，並按「街道 + 路段」聚合成可直接參與排序與雙地圖導航嘅卡片結構
+ * 載入全港 18 區所有新式路邊咪錶路段（約 1,100+ 組，覆蓋 17,000+ 雷達錶位），
+ * 讓用戶無論拖動地圖到港九新界任何區域都能即時顯示錶位標記，同時在目的地附近鎖定「最近吉錶柱」座標。
  */
 export async function fetchNearbyMeteredClusters(
   destLat,
   destLon,
   radiusKm,
-  { enabled = true, forceRefresh = false } = {}
+  { enabled = true, forceRefresh = false, includeAllHk = true } = {}
 ) {
   if (!enabled) return [];
 
@@ -404,18 +419,20 @@ export async function fetchNearbyMeteredClusters(
 
   if (!Array.isArray(staticClusters) || staticClusters.length === 0) return [];
 
-  // 先以整段街道群組篩選（保證每組總錶位數與後端全港統計 100% 一致，唔會被半徑圓邊切斷一半錶位）
+  const hasValidDest = Number.isFinite(destLat) && Number.isFinite(destLon);
   const searchRadiusKm = Math.min(Math.max(Number(radiusKm) || 1.0, 0.6), 3.5);
-  const latDelta = (searchRadiusKm + 0.25) / 110.5;
-  const lonDelta = (searchRadiusKm + 0.25) / 102.0;
+  const nearLatDelta = 3.8 / 110.5;
+  const nearLonDelta = 3.8 / 102.0;
 
   const clusters = [];
 
   for (const grp of staticClusters) {
-    if (
-      Math.abs(grp.centerLat - destLat) > latDelta ||
-      Math.abs(grp.centerLon - destLon) > lonDelta
-    ) {
+    const isNearDest =
+      hasValidDest &&
+      Math.abs(grp.centerLat - destLat) <= nearLatDelta &&
+      Math.abs(grp.centerLon - destLon) <= nearLonDelta;
+
+    if (!includeAllHk && !isNearDest) {
       continue;
     }
 
@@ -423,12 +440,16 @@ export async function fetchNearbyMeteredClusters(
     let vacantCount = 0;
     let nearestVacant = null;
     let nearestAny = null;
+    let firstVacant = null;
     let latestUpdate = null;
 
     for (const sp of grp.spaces) {
-      const dKm = calculateHaversineKm(destLat, destLon, sp.lat, sp.lon);
-      if (!nearestAny || dKm < nearestAny.dKm) {
-        nearestAny = { lat: sp.lat, lon: sp.lon, poleId: sp.poleId, dKm };
+      let dKm = null;
+      if (isNearDest) {
+        dKm = calculateHaversineKm(destLat, destLon, sp.lat, sp.lon);
+        if (!nearestAny || dKm < nearestAny.dKm) {
+          nearestAny = { lat: sp.lat, lon: sp.lon, poleId: sp.poleId, dKm };
+        }
       }
 
       const occ = occMap.get(sp.spaceId);
@@ -437,7 +458,15 @@ export async function fetchNearbyMeteredClusters(
         if (occ.updatedAt) latestUpdate = occ.updatedAt;
         if (occ.isVacant) {
           vacantCount += 1;
-          if (!nearestVacant || dKm < nearestVacant.dKm) {
+          if (!firstVacant) {
+            firstVacant = {
+              lat: sp.lat,
+              lon: sp.lon,
+              poleId: sp.poleId,
+              spaceId: sp.spaceId
+            };
+          }
+          if (isNearDest && (!nearestVacant || dKm < nearestVacant.dKm)) {
             nearestVacant = {
               lat: sp.lat,
               lon: sp.lon,
@@ -450,14 +479,23 @@ export async function fetchNearbyMeteredClusters(
       }
     }
 
-    const targetNav = nearestVacant || nearestAny || {
-      lat: grp.centerLat,
-      lon: grp.centerLon,
-      poleId: '',
-      dKm: calculateHaversineKm(destLat, destLon, grp.centerLat, grp.centerLon)
-    };
+    const targetNav = isNearDest
+      ? nearestVacant ||
+        nearestAny || {
+          lat: grp.centerLat,
+          lon: grp.centerLon,
+          poleId: '',
+          dKm: calculateHaversineKm(destLat, destLon, grp.centerLat, grp.centerLon)
+        }
+      : firstVacant || {
+          lat: grp.centerLat,
+          lon: grp.centerLon,
+          poleId: grp.spaces[0]?.poleId || ''
+        };
 
-    if (targetNav.dKm > searchRadiusKm) continue;
+    if (!includeAllHk && typeof targetNav.dKm === 'number' && targetNav.dKm > searchRadiusKm) {
+      continue;
+    }
 
     const hourlyEquivalent = Math.round((60 / grp.timeUnitMins) * grp.paymentUnitHkd);
     const maxHoursText = grp.lppMinutes
@@ -474,8 +512,8 @@ export async function fetchNearbyMeteredClusters(
       ? `${grp.street}咪錶（${sectionClean}）`
       : `${grp.street}路邊咪錶${grp.subDistrict ? `（${grp.subDistrict}）` : ''}`;
 
-    const nearestHint = nearestVacant?.poleId
-      ? `｜最近吉錶柱 #${nearestVacant.poleId}`
+    const nearestHint = targetNav.poleId && vacantCount > 0
+      ? `｜吉錶柱 #${targetNav.poleId}`
       : '';
 
     const vacancyEval = evaluateStreetMeterVacancy(
@@ -513,17 +551,7 @@ export async function fetchNearbyMeteredClusters(
     });
   }
 
-  // 按「有吉錶優先 + 距離最近」預先截取最多 30 組最近路段，保持介面極速流暢
-  clusters.sort((a, b) => {
-    const aHas = a.vacancyEval.rawVacancy > 0 ? 1 : 0;
-    const bHas = b.vacancyEval.rawVacancy > 0 ? 1 : 0;
-    if (aHas !== bHas) return bHas - aHas;
-    const da = calculateHaversineKm(destLat, destLon, a.latitude, a.longitude);
-    const db = calculateHaversineKm(destLat, destLon, b.latitude, b.longitude);
-    return da - db;
-  });
-
-  return clusters.slice(0, 30);
+  return clusters;
 }
 
 /**

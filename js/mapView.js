@@ -361,7 +361,9 @@ function buildVacancyPill(park, isTopPick) {
 
   if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
     if (raw === 0) return { text: '已滿', pillTone: 'red' };
-    const displayNum = vacancyEval.mainValue === '99+' ? '99+' : String(raw);
+    const displayNum = String(vacancyEval.mainValue || '').endsWith('+')
+      ? vacancyEval.mainValue
+      : String(raw);
     const sharedPrefix = park.sharedVacancyNote === '南北總計' ? '共' : '';
     const suffix =
       currentMapState.activeCategory === 'ev' && park.hasEvCharging
@@ -724,10 +726,16 @@ function syncViewportBadge(zoom, strictVisibleCount) {
     return;
   }
   badge.classList.remove('hidden');
+  const itemUnit =
+    currentMapState.activeCategory === 'meter'
+      ? '組錶位'
+      : currentMapState.activeCategory === 'toilet'
+        ? '個公廁'
+        : '場';
   if (zoom <= 13) {
-    badge.textContent = `全區 ${strictVisibleCount} 場 · 點數字放大`;
+    badge.textContent = `全區 ${strictVisibleCount} ${itemUnit} · 點數字放大`;
   } else if (zoom <= 15) {
-    badge.textContent = `視窗 ${strictVisibleCount} 場 · 再放大睇名稱`;
+    badge.textContent = `視窗 ${strictVisibleCount} ${itemUnit} · 再放大睇名稱`;
   } else {
     const modeTag =
       currentMapState.labelMode === 'rate'
@@ -735,7 +743,7 @@ function syncViewportBadge(zoom, strictVisibleCount) {
         : currentMapState.arrivalMode === 'scheduled'
           ? `預計 ${currentMapState.arrivalSlotLabel || '車位'}`
           : '顯示車位';
-    badge.textContent = `視窗 ${strictVisibleCount} 場 · ${modeTag}`;
+    badge.textContent = `視窗 ${strictVisibleCount} ${itemUnit} · ${modeTag}`;
   }
 }
 
