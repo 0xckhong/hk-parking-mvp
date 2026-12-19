@@ -1230,22 +1230,33 @@ async function refreshVisiblePredictions() {
   if (combinedPool.length === 0) return;
 
   const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
-  // 只查詢目前目的地 3.5km 內可能用到嘅車場及路邊咪錶群組，減少運算並加速快取命中
-  const nearbyIds = [
-    ...new Set(
-      filterAndSortCarparks(
-        combinedPool,
-        state.destination.lat,
-        state.destination.lon,
-        Math.max(state.radiusKm, 3.5),
-        'distance',
-        state.destination.label
-      ).map((p) => p.predictionParkId || p.parkId)
-    )
-  ];
+  const { url, anonKey } = getActiveSupabaseConfig();
+  const useGithubAllHk = !(url && anonKey);
+
+  // 使用 GitHub 滾動統計分支時為純記憶體查表，一次過為全港車場計算預測以便拖動地圖到各區都即時顯示「估XX位」
+  const targetIds = useGithubAllHk
+    ? [
+        ...new Set(
+          combinedPool
+            .filter((p) => !p.isCuratedSupplement || p.predictionParkId)
+            .map((p) => p.predictionParkId || p.parkId)
+        )
+      ]
+    : [
+        ...new Set(
+          filterAndSortCarparks(
+            combinedPool,
+            state.destination.lat,
+            state.destination.lon,
+            Math.max(state.radiusKm, 3.5),
+            'distance',
+            state.destination.label
+          ).map((p) => p.predictionParkId || p.parkId)
+        )
+      ];
 
   state.predictionLoading = true;
-  const res = await fetchSlotPredictions(nearbyIds, dayOfWeek, hourSlot);
+  const res = await fetchSlotPredictions(targetIds, dayOfWeek, hourSlot);
   state.predictionLoading = false;
   state.predictionStatus = res.status;
   state.predictionsMap = res.predictionsMap;
@@ -1650,13 +1661,18 @@ function buildPredictionBannerHtml(park) {
       riskBadgeClasses = 'text-amber-300 font-extrabold skin-num';
     }
 
+    const verbWord = pred.isEstimated ? '預計剩' : '平均剩';
+    const noteBadge = pred.sourceNote
+      ? `${pred.sourceNote} · ${pred.sampleCount}次`
+      : `${pred.sampleCount} 次紀錄`;
+
     return `
       <div class="skin-subbox ${toneClasses} px-3 py-2 flex items-center justify-between gap-2 text-xs">
         <span class="leading-snug inline-flex items-center gap-1.5 flex-wrap">
           ${ICONS.trend}
-          <span>${escapeHtml(slotContextText)}：平均剩 <strong class="skin-num">${pred.avgVacancy}</strong> ${unitWord}｜${riskWord} <span class="${riskBadgeClasses}">${pred.fullProbPct}%</span></span>
+          <span>${escapeHtml(slotContextText)}：${verbWord} <strong class="skin-num">${pred.avgVacancy}</strong> ${unitWord}｜${riskWord} <span class="${riskBadgeClasses}">${pred.fullProbPct}%</span></span>
         </span>
-        <span class="shrink-0 text-[10px] opacity-75 skin-num">${pred.sampleCount} 次紀錄</span>
+        <span class="shrink-0 text-[10px] opacity-80 skin-num">${escapeHtml(noteBadge)}</span>
       </div>
     `;
   }
@@ -1770,6 +1786,9 @@ function renderCarparkCards() {
     rankedItems: ranked,
     allItems: pool,
     activeCategory: state.activeCategory,
+    arrivalMode: state.arrivalMode,
+    arrivalSlotLabel: formatDayAndSlotLabel(dayOfWeek, hourSlot),
+    predictionsMap: state.predictionsMap,
     sortBy: state.sortBy,
     customDifficultyMap: state.customDifficultyMap,
     feeEvalContext: {

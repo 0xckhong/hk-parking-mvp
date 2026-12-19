@@ -103,8 +103,174 @@ export function clearPredictionCache() {
   githubDayCache.clear();
 }
 
+function formatSlotHHMM(slot) {
+  const s = ((Number(slot) % 48) + 48) % 48;
+  const hh = String(Math.floor(s / 2)).padStart(2, '0');
+  const mm = s % 2 === 0 ? '00' : '30';
+  return `${hh}:${mm}`;
+}
+
+function circularSlotDiff(a, b) {
+  const diff = Math.abs(a - b);
+  return Math.min(diff, 48 - diff);
+}
+
+async function fetchGithubDayData(dow) {
+  const cachedDay = githubDayCache.get(dow);
+  if (cachedDay && Date.now() - cachedDay.ts < CACHE_TTL_MS) {
+    return cachedDay.data;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const bucket = Math.floor(Date.now() / CACHE_TTL_MS);
+    const res = await fetch(
+      `${GITHUB_STATS_BASE_URL.replace(/\/+$/, '')}/stats_day_${dow}.json?t=${bucket}`,
+      { signal: controller.signal }
+    );
+    if (res.status === 404) {
+      const empty = { slots: {} };
+      githubDayCache.set(dow, { ts: Date.now(), data: empty });
+      return empty;
+    }
+    if (!res.ok) {
+      throw new Error(`GitHub Stats HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    githubDayCache.set(dow, { ts: Date.now(), data });
+    return data;
+  } catch (err) {
+    console.warn(`讀取 GitHub 自動統計分支 day ${dow} 暫時略過:`, err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseStatTuple(arr) {
+  if (!Array.isArray(arr) || arr.length < 3) return null;
+  const n = Number(arr[0]);
+  if (!Number.isFinite(n) || n < 1) return null;
+  const sumVac = Number(arr[1]);
+  const fullCnt = Number(arr[2]);
+  return {
+    n,
+    avgVac: Math.max(0, sumVac / n),
+    fullProb: Math.min(100, Math.max(0, (fullCnt / n) * 100))
+  };
+}
+
+function estimateFromDaySlots(slotsObj, targetSlot, pid, maxDistSlots) {
+  if (!slotsObj || typeof slotsObj !== 'object') return null;
+
+  // 1. 精準同時段直接命中
+  const exact = parseStatTuple(slotsObj[String(targetSlot)]?.[pid]);
+  if (exact) {
+    return {
+      sampleCount: Math.max(1, Math.round(exact.n)),
+      avgVacancy: Math.round(exact.avgVac),
+      fullProbPct: Math.round(exact.fullProb),
+      isEstimated: false,
+      matchType: 'exact',
+      sourceNote: '精準同時段往績'
+    };
+  }
+
+  // 2. 同日相鄰時段線性插值／最近時段推算
+  let bestBefore = null;
+  let bestAfter = null;
+  let bestNearest = null;
+
+  for (const [k, slotMap] of Object.entries(slotsObj)) {
+    const s = Number(k);
+    if (!Number.isInteger(s)) continue;
+    const dist = circularSlotDiff(s, targetSlot);
+    if (dist === 0 || dist > maxDistSlots) continue;
+    const stat = parseStatTuple(slotMap?.[pid]);
+    if (!stat) continue;
+
+    if (!bestNearest || dist < bestNearest.dist) {
+      bestNearest = { slot: s, dist, stat };
+    }
+    const signedDelta = ((s - targetSlot + 72) % 48) - 24; // -24..+23
+    if (signedDelta < 0 && (!bestBefore || dist < bestBefore.dist)) {
+      bestBefore = { slot: s, dist, stat };
+    } else if (signedDelta > 0 && (!bestAfter || dist < bestAfter.dist)) {
+      bestAfter = { slot: s, dist, stat };
+    }
+  }
+
+  if (bestBefore && bestAfter) {
+    const totalD = bestBefore.dist + bestAfter.dist;
+    const wBefore = bestAfter.dist / totalD;
+    const wAfter = bestBefore.dist / totalD;
+    return {
+      sampleCount: Math.max(1, Math.round(bestBefore.stat.n + bestAfter.stat.n)),
+      avgVacancy: Math.round(bestBefore.stat.avgVac * wBefore + bestAfter.stat.avgVac * wAfter),
+      fullProbPct: Math.round(bestBefore.stat.fullProb * wBefore + bestAfter.stat.fullProb * wAfter),
+      isEstimated: true,
+      matchType: 'same_day_near',
+      sourceNote: `參考同日 ${formatSlotHHMM(bestBefore.slot)}–${formatSlotHHMM(bestAfter.slot)} 估算`
+    };
+  }
+
+  if (bestNearest) {
+    return {
+      sampleCount: Math.max(1, Math.round(bestNearest.stat.n)),
+      avgVacancy: Math.round(bestNearest.stat.avgVac),
+      fullProbPct: Math.round(bestNearest.stat.fullProb),
+      isEstimated: true,
+      matchType: 'same_day_near',
+      sourceNote: `參考同日 ${formatSlotHHMM(bestNearest.slot)} 估算`
+    };
+  }
+
+  return null;
+}
+
+function estimateAcrossDays(dayEntries, targetSlot, pid, maxDistSlots, groupLabel) {
+  let wSum = 0;
+  let vacWSum = 0;
+  let fullWSum = 0;
+  let totalSamples = 0;
+  let minDist = Infinity;
+
+  for (const { data } of dayEntries) {
+    const slotsObj = data?.slots;
+    if (!slotsObj) continue;
+    for (const [k, slotMap] of Object.entries(slotsObj)) {
+      const s = Number(k);
+      if (!Number.isInteger(s)) continue;
+      const dist = circularSlotDiff(s, targetSlot);
+      if (dist > maxDistSlots) continue;
+      const stat = parseStatTuple(slotMap?.[pid]);
+      if (!stat) continue;
+
+      const weight = 1 / (1 + dist * 0.75);
+      wSum += weight;
+      vacWSum += stat.avgVac * weight;
+      fullWSum += stat.fullProb * weight;
+      totalSamples += stat.n;
+      if (dist < minDist) minDist = dist;
+    }
+  }
+
+  if (wSum <= 0) return null;
+  const distTag = minDist === 0 ? '同時段' : '相近時段';
+  return {
+    sampleCount: Math.max(1, Math.round(totalSamples)),
+    avgVacancy: Math.round(vacWSum / wSum),
+    fullProbPct: Math.round(fullWSum / wSum),
+    isEstimated: true,
+    matchType: 'day_group_est',
+    sourceNote: `參考${groupLabel}${distTag}估算`
+  };
+}
+
 /**
- * 從 GitHub 獨立 `parking-stats` 分支讀取指定星期幾嘅滾動統計 JSON（單檔按星期快取，切換 48 個時段 0ms 即應）
+ * 從 GitHub 獨立 `parking-stats` 分支讀取指定星期幾嘅滾動統計 JSON
+ * 支援三層智能推算：1) 精準同時段 -> 2) 同日 ±2.5 小時插值 -> 3) 同類日（平日／週末）或全週相近時段估算
  */
 async function fetchGithubRollingPredictions(cleanIds, dayOfWeek, hourSlot) {
   if (!GITHUB_STATS_BASE_URL) {
@@ -116,63 +282,78 @@ async function fetchGithubRollingPredictions(cleanIds, dayOfWeek, hourSlot) {
   }
 
   const dow = Number(dayOfWeek);
-  const slotKey = String(Number(hourSlot));
-  let dayData = null;
+  const targetSlot = Number(hourSlot);
 
-  const cachedDay = githubDayCache.get(dow);
-  if (cachedDay && Date.now() - cachedDay.ts < CACHE_TTL_MS) {
-    dayData = cachedDay.data;
-  } else {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const bucket = Math.floor(Date.now() / CACHE_TTL_MS);
-      const res = await fetch(
-        `${GITHUB_STATS_BASE_URL.replace(/\/+$/, '')}/stats_day_${dow}.json?t=${bucket}`,
-        { signal: controller.signal }
-      );
-      if (res.status === 404) {
-        // 該星期幾尚未到達首次排程時間（例如剛啟用首日查詢明日星期一），屬正常累積過程
-        dayData = { slots: {} };
-        githubDayCache.set(dow, { ts: Date.now(), data: dayData });
-      } else if (!res.ok) {
-        throw new Error(`GitHub Stats HTTP ${res.status}`);
-      } else {
-        dayData = await res.json();
-        githubDayCache.set(dow, { ts: Date.now(), data: dayData });
-      }
-    } catch (err) {
-      console.warn('讀取 GitHub 自動統計分支暫時略過:', err);
-      return {
-        status: 'github_auto',
-        message: '歷史數據收集中',
-        predictionsMap: new Map()
-      };
-    } finally {
-      clearTimeout(timer);
+  const primaryDayData = await fetchGithubDayData(dow);
+  if (!primaryDayData) {
+    return {
+      status: 'github_auto',
+      message: '歷史數據收集中',
+      predictionsMap: new Map()
+    };
+  }
+
+  const map = new Map();
+  const unresolvedIds = [];
+
+  // Tier 1 & Tier 2：同日精準同時段 或 同日 ±2.5 小時 (5 格) 內插值估算
+  for (const pid of cleanIds) {
+    const res = estimateFromDaySlots(primaryDayData.slots, targetSlot, pid, 5);
+    if (res) {
+      map.set(String(pid), res);
+    } else {
+      unresolvedIds.push(pid);
     }
   }
 
-  const slotMap = dayData?.slots?.[slotKey] || {};
-  const map = new Map();
+  // Tier 3：若同日該時段暫未採集，自動參考「平日一至五」或「週末六日」及全週相近時段估算
+  if (unresolvedIds.length > 0) {
+    const isWeekend = dow === 0 || dow === 6;
+    const sameGroupDays = isWeekend ? [0, 6] : [1, 2, 3, 4, 5];
+    const otherDays = isWeekend ? [1, 2, 3, 4, 5] : [0, 6];
+    const groupLabel = isWeekend ? '週末' : '平日';
 
-  for (const pid of cleanIds) {
-    const arr = slotMap[pid];
-    if (Array.isArray(arr) && arr.length >= 3 && Number(arr[0]) >= 1) {
-      const n = Number(arr[0]);
-      const sumVac = Number(arr[1]);
-      const fullCnt = Number(arr[2]);
-      map.set(String(pid), {
-        sampleCount: Math.max(1, Math.round(n)),
-        avgVacancy: Math.max(0, Math.round(sumVac / n)),
-        fullProbPct: Math.min(100, Math.max(0, Math.round((fullCnt / n) * 100)))
-      });
+    const peerDaysToLoad = sameGroupDays.filter((d) => d !== dow);
+    const peerResults = await Promise.all(
+      peerDaysToLoad.map(async (d) => ({ dow: d, data: await fetchGithubDayData(d) }))
+    );
+    const sameGroupEntries = [
+      { dow, data: primaryDayData },
+      ...peerResults.filter((x) => x.data)
+    ];
+
+    const stillMissing = [];
+    for (const pid of unresolvedIds) {
+      const est = estimateAcrossDays(sameGroupEntries, targetSlot, pid, 6, groupLabel);
+      if (est) {
+        map.set(String(pid), est);
+      } else {
+        stillMissing.push(pid);
+      }
+    }
+
+    if (stillMissing.length > 0) {
+      const otherResults = await Promise.all(
+        otherDays.map(async (d) => ({ dow: d, data: await fetchGithubDayData(d) }))
+      );
+      const allWeekEntries = [
+        ...sameGroupEntries,
+        ...otherResults.filter((x) => x.data)
+      ];
+      for (const pid of stillMissing) {
+        const est =
+          estimateAcrossDays(allWeekEntries, targetSlot, pid, 6, '全週') ||
+          estimateAcrossDays(allWeekEntries, targetSlot, pid, 12, '全週');
+        if (est) {
+          map.set(String(pid), est);
+        }
+      }
     }
   }
 
   return {
     status: 'github_auto',
-    message: '已連接 GitHub 每 30 分鐘自動統計庫',
+    message: '已連接 GitHub 自動統計庫（支援智能相鄰時段估算）',
     predictionsMap: map
   };
 }

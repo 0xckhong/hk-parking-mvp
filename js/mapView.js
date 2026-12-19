@@ -44,6 +44,9 @@ let currentMapState = {
   mapStyle: loadStylePref(), // 'hk_official' | 'dark'
   labelMode: loadLabelModePref(), // 'vacancy' | 'rate'
   activeCategory: 'all',
+  arrivalMode: 'now',
+  arrivalSlotLabel: '',
+  predictionsMap: new Map(),
   tapPickMode: false,
   destination: null,
   radiusKm: 1,
@@ -269,6 +272,12 @@ function getParkFeeEval(park) {
   return evaluated;
 }
 
+function getParkPrediction(park) {
+  if (!park || !(currentMapState.predictionsMap instanceof Map)) return null;
+  const pred = currentMapState.predictionsMap.get(park.predictionParkId || park.parkId);
+  return pred && pred.sampleCount >= 1 ? pred : null;
+}
+
 function getVacancyToneKey(park, isTopPick) {
   if (park.isToiletPoi) {
     return typeof park.nearestMeterM === 'number' && park.nearestMeterM >= 0 && park.nearestMeterM <= 80
@@ -281,6 +290,16 @@ function getVacancyToneKey(park, isTopPick) {
     if (mTone === 'yellow' || mTone === 'amber') return 'amber';
     if (mTone === 'green' || mTone === 'teal') return 'green';
     return 'moto';
+  }
+  if (currentMapState.arrivalMode === 'scheduled') {
+    const pred = getParkPrediction(park);
+    if (pred) {
+      if (pred.fullProbPct >= 75 || pred.avgVacancy === 0) return 'red';
+      if (pred.fullProbPct >= 40 || pred.avgVacancy <= 5) return 'amber';
+      if (isTopPick) return 'top';
+      if (park.isStreetMeter) return 'meter';
+      return pred.avgVacancy > 15 ? 'green' : 'blue';
+    }
   }
   if (isTopPick) return 'top';
   if (park.isEpdEvSite) return 'ev';
@@ -320,6 +339,18 @@ function buildVacancyPill(park, isTopPick) {
         : { text: `${mRaw}骨位`, pillTone: mRaw <= 3 ? 'amber' : 'green' };
     }
     return { text: '設骨位', pillTone: 'moto' };
+  }
+
+  if (currentMapState.arrivalMode === 'scheduled') {
+    const pred = getParkPrediction(park);
+    if (pred) {
+      const pTone = getVacancyToneKey(park, isTopPick);
+      if (pred.fullProbPct >= 75 || pred.avgVacancy === 0) {
+        return { text: '估滿', pillTone: 'red' };
+      }
+      const unit = park.isStreetMeter ? '錶' : '位';
+      return { text: `估${pred.avgVacancy}${unit}`, pillTone: pTone };
+    }
   }
 
   const { vacancyEval } = park;
@@ -618,6 +649,11 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
     ? `<button type="button" data-map-jump-card="${escapeHtml(park.parkId)}" class="hk-map-popup__btn hk-map-popup__btn--sec">詳情 ↓</button>`
     : `<button type="button" data-map-set-dest="${park.latitude},${park.longitude},${escapeHtml(formatCompactParkName(park.name))}" class="hk-map-popup__btn hk-map-popup__btn--sec">🎯 搜呢區</button>`;
 
+  const pred = !park.isToiletPoi ? getParkPrediction(park) : null;
+  const predLine = pred
+    ? `${currentMapState.arrivalMode === 'scheduled' ? currentMapState.arrivalSlotLabel || '預計時段' : '同日同時段'}：估剩 ${pred.avgVacancy} ${park.isStreetMeter ? '吉錶' : '位'}｜滿座風險 ${pred.fullProbPct}%${pred.sourceNote ? `（${pred.sourceNote}）` : ''}`
+    : '';
+
   return `
     <div class="hk-map-popup">
       <div class="hk-map-popup__head">
@@ -630,6 +666,11 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
         )}">${escapeHtml(vacDisplay)}</span>
       </div>
       <div class="hk-map-popup__meta">${escapeHtml(metaChips.join(' · '))}</div>
+      ${
+        predLine
+          ? `<div class="hk-map-popup__meta" style="color: ${pred.fullProbPct >= 70 ? '#fda4af' : pred.fullProbPct >= 35 ? '#fcd34d' : '#6ee7b7'}; font-weight: 700;">📈 ${escapeHtml(predLine)}</div>`
+          : ''
+      }
       ${
         feeSummary
           ? `<div class="hk-map-popup__fee">${park.isToiletPoi ? '🅿️' : '💰'} ${escapeHtml(feeSummary)}</div>`
@@ -682,9 +723,13 @@ function syncViewportBadge(zoom, strictVisibleCount) {
   } else if (zoom <= 15) {
     badge.textContent = `視窗 ${strictVisibleCount} 場 · 再放大睇名稱`;
   } else {
-    badge.textContent = `視窗 ${strictVisibleCount} 場 · ${
-      currentMapState.labelMode === 'rate' ? '顯示時租' : '顯示車位'
-    }`;
+    const modeTag =
+      currentMapState.labelMode === 'rate'
+        ? '顯示時租'
+        : currentMapState.arrivalMode === 'scheduled'
+          ? `預計 ${currentMapState.arrivalSlotLabel || '車位'}`
+          : '顯示車位';
+    badge.textContent = `視窗 ${strictVisibleCount} 場 · ${modeTag}`;
   }
 }
 
@@ -1135,6 +1180,9 @@ export function updateParkingMapMarkers({
   rankedItems = [],
   allItems = null,
   activeCategory = 'all',
+  arrivalMode = 'now',
+  arrivalSlotLabel = '',
+  predictionsMap = null,
   sortBy = 'smart',
   customDifficultyMap = {},
   feeEvalContext = null,
@@ -1145,6 +1193,11 @@ export function updateParkingMapMarkers({
   currentMapState.destination = destination;
   currentMapState.radiusKm = radiusKm;
   currentMapState.activeCategory = activeCategory || 'all';
+  currentMapState.arrivalMode = arrivalMode || 'now';
+  currentMapState.arrivalSlotLabel = arrivalSlotLabel || '';
+  if (predictionsMap instanceof Map) {
+    currentMapState.predictionsMap = predictionsMap;
+  }
   currentMapState.sortBy = sortBy;
   currentMapState.customDifficultyMap = customDifficultyMap;
   currentMapState.feeEvalContext = feeEvalContext;
