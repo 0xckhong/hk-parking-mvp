@@ -22,6 +22,55 @@ import {
 import { CURATED_HK_HOTEL_CARPARKS } from './hotelData.js';
 import { CURATED_HK_EXTRA_CARPARKS } from './hkExtraCarparksData.js';
 import { IGEOCOM_CARPARK_ROWS } from './igeocomCarparksData.js';
+import { EPD_EV_STATIONS, HK_PUBLIC_TOILETS } from './driverPoisData.js';
+
+let cachedToiletItems = null;
+
+export function getAllPublicToiletItems() {
+  if (cachedToiletItems) return cachedToiletItems;
+  cachedToiletItems = HK_PUBLIC_TOILETS.map((row) => {
+    const [parkId, name, district, addr, lat, lon, nearestMeterM] = row;
+    const hasNearMeter = typeof nearestMeterM === 'number' && nearestMeterM >= 0 && nearestMeterM <= 80;
+    const hasMidMeter = !hasNearMeter && typeof nearestMeterM === 'number' && nearestMeterM > 80;
+    return {
+      parkId,
+      isToiletPoi: true,
+      name,
+      aliases: [name, addr].filter(Boolean),
+      district: district || '',
+      displayAddress: addr || district || '公眾洗手間',
+      latitude: lat,
+      longitude: lon,
+      nearestMeterM,
+      openingStatus: 'OPEN',
+      openingHoursText: '公眾洗手間',
+      isOpenAirHeight: true,
+      hourlyRateText: hasNearMeter
+        ? `門口約 ${nearestMeterM}m 內有合法咪錶位`
+        : hasMidMeter
+          ? `最近咪錶位距離約 ${nearestMeterM}m`
+          : '150m 內無路邊咪錶，留神雙黃線／抄牌',
+      privilegeText: hasNearMeter
+        ? '司機急用友善：附近設有路邊咪錶位，落車前可留意有冇吉錶防抄牌'
+        : '建議留意現場交通標誌，切勿於雙黃線或巴士站違泊落車',
+      vacancyEval: {
+        label: hasNearMeter
+          ? `門口 ${nearestMeterM}m 有錶位`
+          : hasMidMeter
+            ? `${nearestMeterM}m 外有錶`
+            : '附近無錶位（小心抄牌）',
+        score: hasNearMeter ? 30 : hasMidMeter ? 15 : 5,
+        tone: hasNearMeter ? 'green' : hasMidMeter ? 'blue' : 'yellow',
+        mainValue: hasNearMeter ? `${nearestMeterM}m有錶` : '公廁',
+        unitText: hasNearMeter ? '近咪錶' : '洗手間',
+        vacancySortKey: hasNearMeter ? 150 - nearestMeterM : 0,
+        rawVacancy: -1,
+        vacancyType: 'TOILET'
+      }
+    };
+  });
+  return cachedToiletItems;
+}
 import { searchLoadedMeterStreets } from './meters.js';
 
 let cachedInfoList = null;
@@ -330,15 +379,23 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     cachedInfoList = infoResults;
   }
 
-  // 以 park_Id 建立即時空位索引
+  // 以 park_Id 建立私家車及電單車（骨位）即時空位索引
   const vacancyMap = new Map();
+  const mcVacancyMap = new Map();
   for (const item of vacancyResults) {
     if (!item?.park_Id) continue;
+    const pid = String(item.park_Id);
     const pcRecord =
       Array.isArray(item.privateCar) && item.privateCar.length > 0
         ? item.privateCar[0]
         : null;
-    vacancyMap.set(String(item.park_Id), pcRecord);
+    if (pcRecord) vacancyMap.set(pid, pcRecord);
+
+    const mcRecord =
+      Array.isArray(item.motorCycle) && item.motorCycle.length > 0
+        ? item.motorCycle[0]
+        : null;
+    if (mcRecord) mcVacancyMap.set(pid, mcRecord);
   }
 
   const merged = [];
@@ -366,8 +423,24 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         : null;
 
     const pcRecord = vacancyMap.get(parkId) ?? null;
+    const mcRecord = mcVacancyMap.get(parkId) ?? null;
     const openingStatus = info.opening_status || null;
     const vacancyEval = evaluatePrivateCarVacancy(openingStatus, pcRecord);
+
+    let motorcycleInfo = null;
+    if (info?.motorCycle || mcRecord) {
+      const mcSpace = Number(info?.motorCycle?.space);
+      motorcycleInfo = {
+        hasMotorcycle: true,
+        totalSpaces: Number.isFinite(mcSpace) && mcSpace > 0 ? mcSpace : null,
+        hourlyRateText: parseOfficialFeeText(info?.motorCycle),
+        rawHourlyCharges: Array.isArray(info?.motorCycle?.hourlyCharges)
+          ? info.motorCycle.hourlyCharges
+          : null,
+        lastUpdate: mcRecord?.lastupdate || null,
+        vacancyEval: evaluatePrivateCarVacancy(openingStatus, mcRecord)
+      };
+    }
 
     let hourlyRateText = parseOfficialFeeText(info.privateCar);
     const rawHourlyCharges = Array.isArray(info?.privateCar?.hourlyCharges)
@@ -411,6 +484,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       rawHourlyCharges,
       privilegeText,
       extraDetails,
+      motorcycleInfo,
       isCuratedSupplement: false,
       vacancyEval
     });
@@ -694,11 +768,126 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     });
   }
 
+  // 整合環保署 (EPD) 全港 1,000+ 個公眾電動車充電站資料：高速空間網格配對現有車場，並補入獨立充電場地
+  const evGrid = new Map();
+  for (const park of merged) {
+    const gk = `${Math.floor(park.latitude * 400)}:${Math.floor(park.longitude * 400)}`;
+    if (!evGrid.has(gk)) evGrid.set(gk, []);
+    evGrid.get(gk).push(park);
+  }
+  const normEvName = (s = '') =>
+    String(s)
+      .toLowerCase()
+      .replace(/停車場|商場|大廈|中心|廣場|car\s*park|\s|[()（）·・\-]/gi, '');
+
+  let epdStandaloneCount = 0;
+  for (const evRow of EPD_EV_STATIONS) {
+    const [evId, evName, evDist, evAddr, evLat, evLon, stdCnt, medCnt, fastCnt] = evRow;
+    if (!Number.isFinite(evLat) || !Number.isFinite(evLon)) continue;
+    const totalEv = (stdCnt || 0) + (medCnt || 0) + (fastCnt || 0);
+    const gx = Math.floor(evLat * 400);
+    const gy = Math.floor(evLon * 400);
+    const evNorm = normEvName(evName);
+
+    let bestPark = null;
+    let bestDistKm = 999;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        const bucket = evGrid.get(`${gx + dx}:${gy + dy}`);
+        if (!bucket) continue;
+        for (const cand of bucket) {
+          const dKm = calculateHaversineKm(evLat, evLon, cand.latitude, cand.longitude);
+          if (dKm <= 0.095 && dKm < bestDistKm) {
+            bestPark = cand;
+            bestDistKm = dKm;
+          } else if (dKm <= 0.24 && dKm < bestDistKm && evNorm.length >= 2) {
+            const candNorm = normEvName(cand.name);
+            if (candNorm.length >= 2 && (candNorm.includes(evNorm) || evNorm.includes(candNorm))) {
+              bestPark = cand;
+              bestDistKm = dKm;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestPark) {
+      const prev = bestPark.evChargerInfo || { std: 0, med: 0, fast: 0, total: 0 };
+      bestPark.evChargerInfo = {
+        std: prev.std + (stdCnt || 0),
+        med: prev.med + (medCnt || 0),
+        fast: prev.fast + (fastCnt || 0),
+        total: prev.total + totalEv
+      };
+      bestPark.hasEvCharging = true;
+      if (bestPark.extraDetails) {
+        bestPark.extraDetails.evSpaces = Math.max(
+          bestPark.extraDetails.evSpaces || 0,
+          bestPark.evChargerInfo.total
+        );
+      }
+    } else {
+      epdStandaloneCount += 1;
+      const chargerParts = [
+        fastCnt > 0 ? `快充 ${fastCnt}` : null,
+        medCnt > 0 ? `中速 ${medCnt}` : null,
+        stdCnt > 0 ? `標準 ${stdCnt}` : null
+      ].filter(Boolean);
+      merged.push({
+        parkId: evId,
+        name: /停車場|充電/.test(evName) ? evName : `${evName}（公眾充電車場）`,
+        aliases: [evName],
+        district: evDist || '',
+        displayAddress: evAddr || evDist || '',
+        latitude: evLat,
+        longitude: evLon,
+        openingStatus: 'OPEN',
+        openingHoursText: '公眾充電站',
+        heightLimit: null,
+        isOpenAirHeight: false,
+        totalSpaces: null,
+        isEpdEvSite: true,
+        hasEvCharging: true,
+        evChargerInfo: { std: stdCnt || 0, med: medCnt || 0, fast: fastCnt || 0, total: totalEv },
+        extraDetails: {
+          nature: '環保署登記公眾電動車充電車場',
+          evSpaces: totalEv,
+          totalSpaces: null
+        },
+        lastUpdate: null,
+        hourlyRateText: null,
+        privilegeText: `設有公眾電動車充電器：${chargerParts.join(' · ') || `${totalEv} 個`}`,
+        isCuratedSupplement: true,
+        vacancyEval: {
+          label: `公眾充電站（${chargerParts.join(' / ')}）`,
+          score: 8,
+          tone: 'teal',
+          mainValue: `${totalEv}充`,
+          unitText: '充電樁',
+          vacancySortKey: -4,
+          rawVacancy: -1,
+          vacancyType: 'EV_SITE'
+        }
+      });
+    }
+  }
+
+  for (const p of merged) {
+    if (
+      !p.hasEvCharging &&
+      (p.extraDetails?.evSpaces > 0 ||
+        /充電|Tesla|Supercharger|EV\s*充/i.test(`${p.privilegeText || ''} ${p.hourlyRateText || ''}`))
+    ) {
+      p.hasEvCharging = true;
+    }
+  }
+
   return {
     carparks: merged,
-    govCount: merged.length - supplementedCount - landsdCount,
+    govCount: merged.length - supplementedCount - landsdCount - epdStandaloneCount,
     supplementedCount,
     landsdCount,
+    epdStandaloneCount,
     totalInfoCount: infoResults.length,
     totalVacancyCount: vacancyResults.length,
     syncedAt: new Date()

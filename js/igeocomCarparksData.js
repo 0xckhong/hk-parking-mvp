@@ -3,8 +3,8 @@
  *
  * ⚠️ 自動產生檔案，請勿手動修改：python3 scripts/build_igeocom_carparks.py
  * 資料來源：Geo-Community Database iGeoCom © 地政總署 (Lands Department)，經 DATA.GOV.HK 開放數據提供
- * 資料修訂日期：8/12/2025｜產生時間：2026-12-19 01:03
- * 已剔除「資料一線通」即時車場及本機精選庫已覆蓋場地，餘下 717 個漏網官方登記停車場。
+ * 資料修訂日期：8/12/2025｜產生時間：2026-12-19 01:52
+ * 已剔除「資料一線通」即時車場及本機精選庫已覆蓋場地，餘下 716 個漏網官方登記停車場。
  * 欄位：[parkId, 中文名, 英文名, 類型(I=室內 O=露天 M=多層), 地區, 地址, 緯度, 經度]
  * 注意：iGeoCom 只提供位置及名稱，並無收費、限高或即時空位；部分屋苑車場可能只供住戶使用。
  */
@@ -628,7 +628,6 @@ export const IGEOCOM_CARPARK_ROWS = [
   ["lands-21185805", "藍塘傲公衆停車場", "Alto Public Car Park", "I", "西貢區", "將軍澳唐賢街29號", 22.302696, 114.258209],
   ["lands-21186256", "西貢壁屋清水灣道牛奶公司商場", "RAZOR HILL DAIRY FARM SHOPPING CENTRE", "I", "西貢區", "西貢 碧翠路", 22.339663, 114.247338],
   ["lands-21203478", "靈實醫院訪客停車場", "Haven of Hope Hospital Visitor Car Park", "I", "西貢區", "新界將軍澳靈實路8號", 22.314365, 114.256323],
-  ["lands-21185844", "領凱 (日出康城2期) 領峯領都", "La Splendeur  (Lohas Park 2) Le Prime Le Prestige", "I", "西貢區", "西貢 康城路", 22.294101, 114.27277],
   ["lands-21185499", "One Bay East", "One Bay East", "I", "觀塘區", "九龍觀塘海濱道 83 號地庫二樓", 22.315733, 114.2146],
   ["lands-21211187", "Two Harbour Square 停車場", "Two Harbour Square Carpark", "I", "觀塘區", "九龍觀塘偉業街180號Two Harbour Square2樓", 22.309609, 114.221198],
   ["lands-539055", "三湘九龍灣貨運中心", "SUNSHINE KOWLOON BAY CARGO CENTRE", "I", "觀塘區", "觀塘 大業街", 22.319292, 114.212815],

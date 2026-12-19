@@ -29,6 +29,16 @@ export const AI_QUICK_PROMPTS = [
     id: 'stay3h',
     label: '食飯行街泊3粒鐘',
     question: '預計食飯行街泊 3 個鐘，計埋商場消費免費泊車邊度最划算？'
+  },
+  {
+    id: 'ev',
+    label: '⚡ 電動車充電位',
+    question: '附近邊個停車場有電動車 EV 充電樁兼且而家有吉位？'
+  },
+  {
+    id: 'night',
+    label: '🌙 夜泊／免錶泊街',
+    question: '今晚想泊過夜或者搵免入錶路邊位，附近邊度最抵又穩陣？'
   }
 ];
 

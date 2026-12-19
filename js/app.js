@@ -3,6 +3,8 @@ import {
   DEFAULT_RADIUS_KM,
   SORT_OPTIONS,
   VENUE_TYPE_OPTIONS,
+  MAP_CATEGORY_PILLS,
+  VEHICLE_PROFILE_OPTIONS,
   WEEKDAY_OPTIONS,
   HALF_HOUR_OPTIONS,
   FEATURE_FLAGS
@@ -18,18 +20,23 @@ import {
   saveCustomFeeNote,
   loadCustomDifficultyMap,
   saveCustomDifficulty,
-  saveLocalSupabaseConfig
+  saveLocalSupabaseConfig,
+  loadVehicleProfile,
+  saveVehicleProfile
 } from './storage.js';
 import {
   filterAndSortCarparks,
   formatDistanceText,
+  calculateHaversineKm,
+  evaluateEffectiveHourlyFee,
   buildAmapUrl,
   buildAmapNativeUrl,
   buildGoogleMapsUrl
 } from './scoring.js';
 import {
   fetchMergedCarparks,
-  searchHongKongLocations
+  searchHongKongLocations,
+  getAllPublicToiletItems
 } from './api.js';
 import { HK_ISLAND_HUB_CANDIDATES } from './hkIslandData.js';
 import {
@@ -60,8 +67,26 @@ import {
   initParkingMap,
   updateParkingMapMarkers,
   focusParkOnMap,
-  invalidateParkingMapSize
+  invalidateParkingMapSize,
+  setParkingMapTileStyle,
+  panMapToCoords,
+  updateMapAlertMarkers
 } from './mapView.js';
+import {
+  ALERT_CATEGORY_TABS,
+  fetchTdSpecialTrafficNews,
+  loadDriverAlerts,
+  addDriverAlert,
+  removeDriverAlert,
+  getActiveMapAlerts,
+  buildWhatsAppAlertShareUrl
+} from './alerts.js';
+import {
+  toggleCantoneseVoiceInput,
+  stopCantoneseVoiceInput,
+  speakCantoneseText,
+  stopVoiceSpeaking
+} from './voiceAi.js';
 import { ICONS } from './icons.js';
 import {
   SKINS_REGISTRY,
@@ -78,6 +103,15 @@ const state = {
   streetMeters: [],
   metersLoading: false,
   venueType: 'all', // 'all' | 'carpark' | 'meter'
+  activeTab: 'map', // 'home' | 'map' | 'ai' | 'alerts' | 'settings'
+  activeCategory: 'all', // 'all' | 'carpark' | 'meter' | 'perk' | 'ev' | 'night' | 'motorcycle' | 'toilet'
+  vehicleProfile: loadVehicleProfile(),
+  perkSearchQuery: '',
+  tdAlerts: [],
+  driverAlerts: loadDriverAlerts(),
+  alertsLoading: false,
+  alertFilter: 'all',
+  voiceTriggeredSpeak: false,
   syncedAt: null,
   isSyncing: false,
   activeSkinId: loadSavedSkinId(),
@@ -206,7 +240,41 @@ const els = {
   carparkListSection: document.getElementById('carparkListSection'),
   listSectionHeading: document.getElementById('listSectionHeading'),
   closeListBtn: document.getElementById('closeListBtn'),
-  carparkList: document.getElementById('carparkList')
+  carparkList: document.getElementById('carparkList'),
+
+  // 5-Tab Navigation & Upgraded Driver Modules
+  bottomTabNav: document.getElementById('bottomTabNav'),
+  alertsNavBadge: document.getElementById('alertsNavBadge'),
+  mapCategoryPills: document.getElementById('mapCategoryPills'),
+  homeDestTitle: document.getElementById('homeDestTitle'),
+  homeJumpSearchBtn: document.getElementById('homeJumpSearchBtn'),
+  homeVoiceAiHero: document.getElementById('homeVoiceAiHero'),
+  homeUtilityGrid: document.getElementById('homeUtilityGrid'),
+  homeNearbyCarousel: document.getElementById('homeNearbyCarousel'),
+  homeViewAllMapBtn: document.getElementById('homeViewAllMapBtn'),
+  homePerksSection: document.getElementById('homePerksSection'),
+  homePerksOnMapBtn: document.getElementById('homePerksOnMapBtn'),
+  perkSearchInput: document.getElementById('perkSearchInput'),
+  homePerksList: document.getElementById('homePerksList'),
+
+  aiVoiceBtn: document.getElementById('aiVoiceBtn'),
+  aiVoiceBtnIcon: document.getElementById('aiVoiceBtnIcon'),
+  aiVoiceBtnLabel: document.getElementById('aiVoiceBtnLabel'),
+  aiSpeakBtn: document.getElementById('aiSpeakBtn'),
+  aiVoiceStatus: document.getElementById('aiVoiceStatus'),
+
+  refreshAlertsBtn: document.getElementById('refreshAlertsBtn'),
+  openTicketReportBtn: document.getElementById('openTicketReportBtn'),
+  openRoadReportBtn: document.getElementById('openRoadReportBtn'),
+  driverReportForm: document.getElementById('driverReportForm'),
+  driverReportHeading: document.getElementById('driverReportHeading'),
+  cancelReportBtn: document.getElementById('cancelReportBtn'),
+  reportTypeSelect: document.getElementById('reportTypeSelect'),
+  reportStreetInput: document.getElementById('reportStreetInput'),
+  reportNoteInput: document.getElementById('reportNoteInput'),
+  alertCategoryTabs: document.getElementById('alertCategoryTabs'),
+  alertsFeedList: document.getElementById('alertsFeedList'),
+  vehicleProfileTabs: document.getElementById('vehicleProfileTabs')
 };
 
 function escapeHtml(str) {
@@ -299,9 +367,6 @@ function renderSkinSwitcher() {
   if (els.skinCurrentLabel) {
     els.skinCurrentLabel.textContent = activeSkin.name;
   }
-  if (els.skinPickerDrawer) {
-    els.skinPickerDrawer.classList.toggle('hidden', !state.skinDrawerOpen);
-  }
   if (!els.skinGridContainer) return;
 
   els.skinGridContainer.innerHTML = SKINS_REGISTRY.map((skin) => {
@@ -343,9 +408,34 @@ function renderSkinSwitcher() {
 }
 
 function getActiveCandidatePool() {
-  if (state.venueType === 'carpark') return state.carparks;
-  if (state.venueType === 'meter') return state.streetMeters;
-  return [...state.carparks, ...state.streetMeters];
+  switch (state.activeCategory) {
+    case 'carpark':
+      return state.carparks;
+    case 'meter':
+      return state.streetMeters;
+    case 'perk':
+      return state.carparks.filter(
+        (p) => Boolean(p.privilegeText && !p.isEpdEvSite && !p.isLandsdRegistry)
+      );
+    case 'ev':
+      return state.carparks.filter(
+        (p) => Boolean(p.hasEvCharging || p.evChargerInfo || p.extraDetails?.evSpaces > 0)
+      );
+    case 'night':
+      return [
+        ...state.streetMeters.filter((m) => m.meterOperatingCode !== 'H'),
+        ...state.carparks.filter((p) =>
+          /夜泊|夜間|\$1[0-6]\/hr/i.test(p.hourlyRateText || '')
+        )
+      ];
+    case 'motorcycle':
+      return state.carparks.filter((p) => Boolean(p.motorcycleInfo?.hasMotorcycle));
+    case 'toilet':
+      return getAllPublicToiletItems();
+    case 'all':
+    default:
+      return [...state.carparks, ...state.streetMeters];
+  }
 }
 
 function updateHeaderSyncSummary() {
@@ -436,15 +526,390 @@ function renderDrawerStates() {
 }
 
 function selectSkin(skinId) {
+  const prevSkin = getSkinMeta(state.activeSkinId);
   const skin = applySkinToDocument(skinId);
   state.activeSkinId = skin.id;
+  if (skin.isLight) {
+    setParkingMapTileStyle('hk_official');
+  } else if (prevSkin?.isLight) {
+    setParkingMapTileStyle('dark');
+  }
   renderSkinSwitcher();
+  renderMapCategoryPills();
+  renderVehicleProfileTabs();
   renderFavorites();
   renderHkIslandZoneChips();
   renderControlTabs();
   renderEtaControls();
   renderAiQuickPrompts();
   renderCarparkCards();
+  renderAlertsTab();
+}
+
+function switchAppTab(tabId) {
+  const validTabs = ['home', 'map', 'ai', 'alerts', 'settings'];
+  const target = validTabs.includes(tabId) ? tabId : 'map';
+  state.activeTab = target;
+
+  document.querySelectorAll('[data-tab-panel]').forEach((panel) => {
+    const pid = panel.getAttribute('data-tab-panel');
+    panel.classList.toggle('hidden', pid !== target);
+  });
+
+  if (els.bottomTabNav) {
+    els.bottomTabNav.querySelectorAll('[data-switch-tab]').forEach((btn) => {
+      const bid = btn.getAttribute('data-switch-tab');
+      const active = bid === target;
+      btn.classList.toggle('is-active', active);
+      if (active) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+    });
+  }
+
+  if (target === 'map') {
+    invalidateParkingMapSize();
+  } else if (target === 'home') {
+    renderHomeDashboard();
+  } else if (target === 'ai') {
+    state.aiPanelOpen = true;
+    els.aiAdvisorPanel?.classList.remove('hidden');
+    if (!state.aiResult && !state.aiLoading) {
+      runAiStrategyAnalysis(state.aiQuestion);
+    }
+  } else if (target === 'alerts') {
+    renderAlertsTab();
+    if (state.tdAlerts.length === 0 && !state.alertsLoading) {
+      refreshTrafficAndDriverAlerts();
+    }
+  } else if (target === 'settings') {
+    renderSkinSwitcher();
+    renderVehicleProfileTabs();
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function setActiveCategory(catId, { jumpToMap = false } = {}) {
+  const exists = MAP_CATEGORY_PILLS.some((c) => c.id === catId);
+  state.activeCategory = exists ? catId : 'all';
+  state.venueType =
+    catId === 'carpark' ? 'carpark' : catId === 'meter' ? 'meter' : 'all';
+
+  if (
+    (catId === 'meter' || catId === 'night') &&
+    FEATURE_FLAGS.enableStreetMeters &&
+    state.streetMeters.length === 0 &&
+    !state.metersLoading
+  ) {
+    refreshNearbyStreetMeters();
+  }
+
+  renderMapCategoryPills();
+  renderControlTabs();
+  renderCarparkCards();
+  if (jumpToMap && state.activeTab !== 'map') {
+    switchAppTab('map');
+  }
+}
+
+function renderMapCategoryPills() {
+  if (!els.mapCategoryPills) return;
+  els.mapCategoryPills.innerHTML = MAP_CATEGORY_PILLS.map((cat) => {
+    const active = state.activeCategory === cat.id;
+    return `
+      <button
+        type="button"
+        role="tab"
+        aria-selected="${active ? 'true' : 'false'}"
+        data-map-cat="${escapeHtml(cat.id)}"
+        class="map-cat-pill ${active ? 'is-active' : ''}"
+      >
+        <span>${cat.icon}</span>
+        <span>${escapeHtml(cat.label)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderVehicleProfileTabs() {
+  if (!els.vehicleProfileTabs) return;
+  els.vehicleProfileTabs.innerHTML = VEHICLE_PROFILE_OPTIONS.map((opt) => {
+    const active = state.vehicleProfile === opt.id;
+    return `
+      <button
+        type="button"
+        data-vehicle-profile="${escapeHtml(opt.id)}"
+        class="min-h-[42px] px-3 text-xs border transition text-left flex items-center justify-between ${
+          active ? 'skin-seg-active font-extrabold' : 'skin-seg-idle font-bold'
+        }"
+      >
+        <span>${escapeHtml(opt.label)}</span>
+        ${active ? '<span class="text-[10px]">✓</span>' : ''}
+      </button>
+    `;
+  }).join('');
+}
+
+function renderHomeDashboard() {
+  if (els.homeDestTitle) {
+    els.homeDestTitle.textContent = state.destination.label;
+  }
+  if (!els.homeNearbyCarousel || !els.homePerksList) return;
+
+  const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
+  const isScheduled = state.arrivalMode === 'scheduled';
+
+  // 1. 附近精選車場橫向滑動卡（首 8 個車場）
+  const nearbyRanked = filterAndSortCarparks(
+    state.carparks,
+    state.destination.lat,
+    state.destination.lon,
+    Math.max(state.radiusKm, 1.5),
+    'smart',
+    state.destination.label,
+    {
+      arrivalMode: state.arrivalMode,
+      dayOfWeek,
+      hourSlot,
+      predictionsMap: state.predictionsMap,
+      customDifficultyMap: state.customDifficultyMap,
+      customFeeNotes: state.customFeeNotes,
+      getCachedFeeFn: getCachedLiveFeeResult
+    }
+  ).slice(0, 8);
+
+  if (nearbyRanked.length === 0) {
+    els.homeNearbyCarousel.innerHTML = `
+      <div class="skin-subbox p-3 text-xs text-slate-400 w-full">正在同步附近停車場資料...</div>
+    `;
+  } else {
+    els.homeNearbyCarousel.innerHTML = nearbyRanked
+      .map((p) => {
+        const distTxt = formatDistanceText(p.walkDistKm ?? p.distKm ?? 0);
+        const priceTxt = p.feeEval?.hasKnownFee
+          ? `${p.feeEval.shortPriceText} 每小時`
+          : p.hourlyRateText
+            ? p.hourlyRateText.slice(0, 14)
+            : '時租參考現場';
+        const vacEval = p.vacancyEval || {};
+        const vacStyles = getBadgeClasses(vacEval.tone);
+        const vacShort =
+          vacEval.vacancyType === 'A' && vacEval.rawVacancy >= 0
+            ? vacEval.rawVacancy === 0
+              ? '已滿'
+              : `${vacEval.rawVacancy}位`
+            : vacEval.mainValue || '開放';
+        return `
+          <button
+            type="button"
+            data-home-focus-park="${escapeHtml(p.parkId)}"
+            class="home-nearby-card skin-card p-3 text-left space-y-1.5 active:scale-[0.98] transition"
+          >
+            <div class="flex items-start justify-between gap-1.5">
+              <span class="text-xs font-extrabold text-white truncate flex-1">${escapeHtml(p.name)}</span>
+              <span class="skin-chip px-1.5 py-0.5 border text-[10px] font-bold shrink-0 ${vacStyles.badge}">${escapeHtml(vacShort)}</span>
+            </div>
+            <div class="text-[11px] text-slate-400 skin-num">${escapeHtml(distTxt)} · ${escapeHtml(p.difficultyEval?.shortLabel || '標準車位')}</div>
+            <div class="text-sm font-black text-emerald-400 skin-num">${escapeHtml(priceTxt)}</div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  // 2. 商場免泊及泊車轉乘優惠速查（支援關鍵字過濾）
+  const q = state.perkSearchQuery.trim().toLowerCase();
+  const perkParks = state.carparks
+    .filter((p) => p.privilegeText && !p.isEpdEvSite && !p.isLandsdRegistry)
+    .map((p) => ({
+      park: p,
+      distKm: calculateHaversineKm(
+        state.destination.lat,
+        state.destination.lon,
+        p.latitude,
+        p.longitude
+      )
+    }))
+    .filter(({ park }) => {
+      if (!q) return true;
+      return `${park.name} ${park.district} ${park.privilegeText} ${(park.aliases || []).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    })
+    .sort((a, b) => a.distKm - b.distKm)
+    .slice(0, q ? 20 : 8);
+
+  if (perkParks.length === 0) {
+    els.homePerksList.innerHTML = `<div class="text-xs text-slate-400 py-2">找不到相符商場免泊優惠，請試其他商場名或關鍵字。</div>`;
+  } else {
+    els.homePerksList.innerHTML = perkParks
+      .map(({ park, distKm }) => {
+        const fee = evaluateEffectiveHourlyFee(park, {
+          dayOfWeek,
+          hourSlot,
+          isScheduled,
+          customNote: state.customFeeNotes?.[park.parkId] || null,
+          liveCachedFee: getCachedLiveFeeResult(park.parkId)
+        });
+        const vac = park.vacancyEval;
+        const vacTag =
+          vac?.vacancyType === 'A' && vac.rawVacancy >= 0
+            ? vac.rawVacancy === 0
+              ? '已滿'
+              : `現有 ${vac.rawVacancy} 位`
+            : vac?.mainValue || '開放';
+        return `
+          <button
+            type="button"
+            data-home-focus-park="${escapeHtml(park.parkId)}"
+            class="skin-subbox w-full p-2.5 text-left space-y-1 hover:border-sky-400/50 transition block"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-white truncate">${escapeHtml(park.name)}</span>
+              <span class="text-[11px] font-bold text-emerald-300 shrink-0 skin-num">${escapeHtml(vacTag)}${fee.hasKnownFee ? ` · ${escapeHtml(fee.shortPriceText)}/hr` : ''}</span>
+            </div>
+            <div class="text-[11px] text-amber-200/95 leading-snug line-clamp-2">🏷️ ${escapeHtml(park.privilegeText)}</div>
+            <div class="text-[10px] text-slate-400 skin-num">${escapeHtml(park.district || '香港')} · 距離 ${escapeHtml(formatDistanceText(distKm))} · 點擊於地圖開啟 ›</div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+}
+
+function getCombinedAlerts() {
+  return [...state.driverAlerts, ...state.tdAlerts];
+}
+
+function syncAlertsBadgeAndMapPins() {
+  const combined = getCombinedAlerts();
+  const activeMapAlerts = getActiveMapAlerts(combined);
+  updateMapAlertMarkers(activeMapAlerts);
+
+  if (els.alertsNavBadge) {
+    const count = combined.length;
+    els.alertsNavBadge.textContent = count > 9 ? '9+' : String(count);
+    els.alertsNavBadge.classList.toggle('hidden', count === 0);
+  }
+}
+
+async function refreshTrafficAndDriverAlerts({ force = false } = {}) {
+  state.driverAlerts = loadDriverAlerts();
+  state.alertsLoading = true;
+  if (state.activeTab === 'alerts') renderAlertsTab();
+
+  const tdList = await fetchTdSpecialTrafficNews({ force });
+  state.tdAlerts = tdList;
+  state.alertsLoading = false;
+  syncAlertsBadgeAndMapPins();
+  if (state.activeTab === 'alerts') renderAlertsTab();
+}
+
+function renderAlertsTab() {
+  if (!els.alertCategoryTabs || !els.alertsFeedList) return;
+
+  els.alertCategoryTabs.innerHTML = ALERT_CATEGORY_TABS.map((t) => {
+    const active = state.alertFilter === t.id;
+    return `
+      <button
+        type="button"
+        data-alert-cat="${escapeHtml(t.id)}"
+        class="shrink-0 px-3 py-1.5 rounded-full text-xs font-extrabold border transition ${
+          active ? 'skin-seg-active' : 'skin-seg-idle'
+        }"
+      >${escapeHtml(t.label)}</button>
+    `;
+  }).join('');
+
+  const all = getCombinedAlerts().filter((a) =>
+    state.alertFilter === 'all' ? true : a.type === state.alertFilter
+  );
+
+  if (state.alertsLoading && all.length === 0) {
+    els.alertsFeedList.innerHTML = `<div class="skin-card p-4 text-xs text-slate-400">正在同步運輸署特別交通消息...</div>`;
+    return;
+  }
+
+  if (all.length === 0) {
+    els.alertsFeedList.innerHTML = `
+      <div class="skin-card p-5 text-center space-y-1.5">
+        <div class="text-sm font-extrabold text-slate-200">此分類暫時無通報紀錄</div>
+        <div class="text-xs text-slate-400">如發現附近有抄牌或突發封路，可按上方「🚨 抄牌報料」即時插釘提醒。</div>
+      </div>
+    `;
+    return;
+  }
+
+  els.alertsFeedList.innerHTML = all
+    .map((a) => {
+      const toneCls =
+        a.tone === 'red'
+          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+          : a.tone === 'amber'
+            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+            : 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+      const waUrl = buildWhatsAppAlertShareUrl(a);
+      const hasCoords = Number.isFinite(a.lat) && Number.isFinite(a.lon);
+
+      return `
+        <article class="skin-card p-3.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${toneCls}">${escapeHtml(a.badge)}</span>
+            <span class="text-[11px] text-slate-400 skin-num">${escapeHtml(a.timeText)}</span>
+          </div>
+          <div class="text-sm font-extrabold text-white leading-snug whitespace-pre-line">${escapeHtml(a.body || a.title)}</div>
+          <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+            <span class="text-slate-400 truncate">📍 ${escapeHtml(a.streetLabel)}</span>
+            <div class="shrink-0 flex items-center gap-1.5">
+              ${
+                hasCoords
+                  ? `<button type="button" data-alert-locate="${a.lat},${a.lon}" class="skin-btn-secondary px-2.5 py-1 text-[11px] font-bold">地圖定位</button>`
+                  : ''
+              }
+              <a href="${escapeHtml(waUrl)}" target="_blank" rel="noopener noreferrer" class="skin-btn-secondary px-2.5 py-1 text-[11px] font-bold text-emerald-300">轉發車友</a>
+              ${
+                a.source === 'driver'
+                  ? `<button type="button" data-alert-delete="${escapeHtml(a.id)}" class="skin-btn-secondary px-2 py-1 text-[11px] text-slate-400 hover:text-rose-300">刪除</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function triggerCantoneseVoicePrompt() {
+  toggleCantoneseVoiceInput({
+    onStart: () => {
+      if (els.aiVoiceBtnIcon) els.aiVoiceBtnIcon.textContent = '🔴';
+      if (els.aiVoiceBtnLabel) els.aiVoiceBtnLabel.textContent = '正在聆聽廣東話... 再按停止';
+      if (els.aiVoiceStatus) {
+        els.aiVoiceStatus.textContent = '請直接講出你嘅泊車問題（例如：附近邊個場最平又有充電位？）';
+      }
+    },
+    onInterim: (interimText) => {
+      if (els.aiQuestionInput) els.aiQuestionInput.value = interimText;
+      if (els.aiVoiceStatus) els.aiVoiceStatus.textContent = `識別中：「${interimText}」`;
+    },
+    onFinal: (finalText) => {
+      if (els.aiQuestionInput) els.aiQuestionInput.value = finalText;
+      if (els.aiVoiceStatus) els.aiVoiceStatus.textContent = `已識別廣東話：「${finalText}」· 正在分析並語音回覆...`;
+      state.aiActivePromptId = 'custom';
+      state.voiceTriggeredSpeak = true;
+      runAiStrategyAnalysis(finalText);
+    },
+    onError: (errMsg) => {
+      if (els.aiVoiceStatus) els.aiVoiceStatus.textContent = errMsg;
+    },
+    onEnd: () => {
+      if (els.aiVoiceBtnIcon) els.aiVoiceBtnIcon.textContent = '🎙️';
+      if (els.aiVoiceBtnLabel) els.aiVoiceBtnLabel.textContent = '按一下講廣東話問位（免費）';
+    }
+  });
 }
 
 function setDestination({ label, lat, lon, source = 'manual' }, promptSaveHint = false) {
@@ -476,6 +941,10 @@ function renderActiveDestination() {
   const { label, lat, lon } = state.destination;
   els.activeDestName.textContent = label;
   els.activeDestCoords.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  if (els.homeDestTitle) els.homeDestTitle.textContent = label;
+  if (els.reportStreetInput && !els.reportStreetInput.value) {
+    els.reportStreetInput.value = label;
+  }
 }
 
 function renderHkIslandZoneChips() {
@@ -1153,6 +1622,10 @@ async function runAiStrategyAnalysis(customQuestion = undefined) {
   els.aiDifficultyBadge.className = `skin-chip px-2 py-0.5 border text-[11px] font-bold ${badgeTone}`;
   els.aiSummaryText.textContent = res.summary;
   els.aiProviderText.textContent = res.providerLabel || '';
+  if (state.voiceTriggeredSpeak && res.summary) {
+    state.voiceTriggeredSpeak = false;
+    speakCantoneseText(res.summary);
+  }
 }
 
 function buildPredictionBannerHtml(park) {
@@ -1266,14 +1739,23 @@ function renderCarparkCards() {
       ? ` · 預計 ${formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot)}`
       : '';
 
-  const carparkCount = ranked.filter((p) => !p.isStreetMeter).length;
+  const carparkCount = ranked.filter((p) => !p.isStreetMeter && !p.isToiletPoi).length;
   const meterCount = ranked.filter((p) => p.isStreetMeter).length;
+  const toiletCount = ranked.filter((p) => p.isToiletPoi).length;
+  const catSummaryMap = {
+    perk: `${carparkCount} 個免泊優惠車場`,
+    ev: `${carparkCount} 個 EV 充電車場`,
+    night: `${carparkCount} 個夜泊平場 + ${meterCount} 組免錶路段`,
+    motorcycle: `${carparkCount} 個電單車骨位車場`,
+    toilet: `${toiletCount} 個司機公廁`
+  };
   const countSummary =
-    state.venueType === 'meter'
+    catSummaryMap[state.activeCategory] ||
+    (state.activeCategory === 'meter'
       ? `${meterCount} 組路邊咪錶路段`
-      : state.venueType === 'carpark' || meterCount === 0
+      : state.activeCategory === 'carpark' || meterCount === 0
         ? `${carparkCount} 個停車場`
-        : `${carparkCount} 個車場 + ${meterCount} 組路邊咪錶`;
+        : `${carparkCount} 個車場 + ${meterCount} 組路邊咪錶`);
 
   els.resultSummaryText.textContent = `${radiusLabel}內找到 ${countSummary}${modeHint}`;
   state.lastCountSummary = countSummary;
@@ -1281,12 +1763,13 @@ function renderCarparkCards() {
   renderListToggleUi();
   renderDrawerStates();
 
-  // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶即時吉位標記
+  // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶／公廁／骨位標記
   updateParkingMapMarkers({
     destination: state.destination,
     radiusKm: state.radiusKm,
     rankedItems: ranked,
     allItems: pool,
+    activeCategory: state.activeCategory,
     sortBy: state.sortBy,
     customDifficultyMap: state.customDifficultyMap,
     feeEvalContext: {
@@ -1773,6 +2256,34 @@ function renderCarparkCards() {
             ${hoursTag}
             ${heightTag}
             ${
+              state.vehicleProfile === 'suv' && park.heightLimit && park.heightLimit < 1.9
+                ? `<span class="skin-chip px-2 py-0.5 border border-rose-500/70 bg-rose-500/20 text-rose-200 font-extrabold">⛔ 矮過 1.9m 七人車慎入</span>`
+                : ''
+            }
+            ${
+              park.evChargerInfo?.total
+                ? `<span class="skin-chip px-2 py-0.5 border border-teal-500/50 bg-teal-500/15 text-teal-300 font-bold skin-num">⚡ ${
+                    [
+                      park.evChargerInfo.fast > 0 ? `快充${park.evChargerInfo.fast}` : null,
+                      park.evChargerInfo.med > 0 ? `中速${park.evChargerInfo.med}` : null,
+                      park.evChargerInfo.std > 0 ? `標準${park.evChargerInfo.std}` : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || `充電 ${park.evChargerInfo.total}`
+                  }</span>`
+                : ''
+            }
+            ${
+              park.motorcycleInfo?.hasMotorcycle
+                ? `<span class="skin-chip px-2 py-0.5 border border-purple-500/50 bg-purple-500/15 text-purple-300 font-bold skin-num">🏍️ ${
+                    typeof park.motorcycleInfo.vacancyEval?.rawVacancy === 'number' &&
+                    park.motorcycleInfo.vacancyEval.rawVacancy >= 0
+                      ? `骨位 ${park.motorcycleInfo.vacancyEval.rawVacancy} 個`
+                      : '設電單車骨位'
+                  }</span>`
+                : ''
+            }
+            ${
               updateHHMM
                 ? `<span class="ml-auto text-[11px] text-slate-500 skin-num">更新 ${escapeHtml(updateHHMM)}</span>`
                 : ''
@@ -1814,6 +2325,9 @@ function renderCarparkCards() {
     .join('');
 
   els.carparkList.innerHTML = html;
+  if (state.activeTab === 'home') {
+    renderHomeDashboard();
+  }
 }
 
 async function syncParkingData({ forceRefreshInfo = false } = {}) {
@@ -2059,8 +2573,7 @@ function bindEvents() {
   // 一鍵換 Skin：打開 4 款視覺主題面板 + 一鍵秒轉下一款
   if (els.skinToggleBtn) {
     els.skinToggleBtn.addEventListener('click', () => {
-      state.skinDrawerOpen = !state.skinDrawerOpen;
-      renderSkinSwitcher();
+      switchAppTab(state.activeTab === 'settings' ? 'map' : 'settings');
     });
   }
 
@@ -2296,19 +2809,194 @@ function bindEvents() {
     await refreshVisiblePredictions();
   });
 
-  // Phase 3: AI 綜合泊車難度、策略分析與自然語言問答事件
+  // Phase 3: AI 綜合泊車難度、策略分析、廣東話語音問答事件
   els.aiAnalyzeBtn.addEventListener('click', () => {
-    if (state.aiPanelOpen) {
-      state.aiPanelOpen = false;
-      els.aiAdvisorPanel.classList.add('hidden');
-    } else {
-      runAiStrategyAnalysis(state.aiQuestion);
-    }
+    switchAppTab('ai');
+    runAiStrategyAnalysis(state.aiQuestion);
   });
 
   els.closeAiPanelBtn.addEventListener('click', () => {
-    state.aiPanelOpen = false;
-    els.aiAdvisorPanel.classList.add('hidden');
+    stopCantoneseVoiceInput();
+    stopVoiceSpeaking();
+    switchAppTab('map');
+  });
+
+  if (els.aiVoiceBtn) {
+    els.aiVoiceBtn.addEventListener('click', () => {
+      triggerCantoneseVoicePrompt();
+    });
+  }
+
+  if (els.aiSpeakBtn) {
+    els.aiSpeakBtn.addEventListener('click', () => {
+      const txt = state.aiResult?.summary || els.aiSummaryText?.textContent || '';
+      speakCantoneseText(txt);
+    });
+  }
+
+  // 底部 5 分頁導航列切換
+  if (els.bottomTabNav) {
+    els.bottomTabNav.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-switch-tab]');
+      if (!btn) return;
+      switchAppTab(btn.getAttribute('data-switch-tab'));
+    });
+  }
+
+  // 地圖 8 大分類膠囊切換
+  if (els.mapCategoryPills) {
+    els.mapCategoryPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-map-cat]');
+      if (!btn) return;
+      setActiveCategory(btn.getAttribute('data-map-cat'));
+    });
+  }
+
+  // 首頁 8 宮格、語音 AI Hero、附近橫滑卡及商場免泊專區事件
+  if (els.homeJumpSearchBtn) {
+    els.homeJumpSearchBtn.addEventListener('click', () => {
+      switchAppTab('map');
+      setTimeout(() => els.searchInput?.focus(), 120);
+    });
+  }
+
+  if (els.homeVoiceAiHero) {
+    els.homeVoiceAiHero.addEventListener('click', () => {
+      switchAppTab('ai');
+      setTimeout(() => triggerCantoneseVoicePrompt(), 160);
+    });
+  }
+
+  if (els.homeViewAllMapBtn) {
+    els.homeViewAllMapBtn.addEventListener('click', () => {
+      setActiveCategory('carpark', { jumpToMap: true });
+    });
+  }
+
+  if (els.homePerksOnMapBtn) {
+    els.homePerksOnMapBtn.addEventListener('click', () => {
+      setActiveCategory('perk', { jumpToMap: true });
+    });
+  }
+
+  if (els.homeUtilityGrid) {
+    els.homeUtilityGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-home-action]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-home-action') || '';
+      if (act.startsWith('cat:')) {
+        setActiveCategory(act.slice(4), { jumpToMap: true });
+      } else if (act.startsWith('tab:')) {
+        switchAppTab(act.slice(4));
+      } else if (act === 'scroll-perks') {
+        els.homePerksSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  const handleHomeParkCardTap = (e) => {
+    const card = e.target.closest('[data-home-focus-park]');
+    if (!card) return;
+    const parkId = card.getAttribute('data-home-focus-park');
+    if (!parkId) return;
+    if (state.activeCategory === 'toilet' || state.activeCategory === 'meter') {
+      setActiveCategory('all');
+    }
+    switchAppTab('map');
+    setTimeout(() => focusParkOnMap(parkId), 120);
+  };
+  els.homeNearbyCarousel?.addEventListener('click', handleHomeParkCardTap);
+  els.homePerksList?.addEventListener('click', handleHomeParkCardTap);
+
+  if (els.perkSearchInput) {
+    els.perkSearchInput.addEventListener('input', () => {
+      state.perkSearchQuery = els.perkSearchInput.value;
+      renderHomeDashboard();
+    });
+  }
+
+  // 即時通報分頁（抄牌報料 / 道路報料 / 運輸署特別交通消息）
+  const openReportDrawer = (defaultType) => {
+    if (!els.driverReportForm) return;
+    els.reportTypeSelect.value = defaultType;
+    els.reportStreetInput.value = state.destination.label || '';
+    els.reportNoteInput.value = '';
+    if (els.driverReportHeading) {
+      els.driverReportHeading.textContent =
+        defaultType === 'ticket'
+          ? '🚨 新增抄牌報料（將於地圖插釘提醒）'
+          : '🚧 新增道路／排隊報料（將於地圖插釘提醒）';
+    }
+    els.driverReportForm.classList.remove('hidden');
+    els.reportNoteInput.focus();
+  };
+
+  els.openTicketReportBtn?.addEventListener('click', () => openReportDrawer('ticket'));
+  els.openRoadReportBtn?.addEventListener('click', () => openReportDrawer('accident'));
+  els.cancelReportBtn?.addEventListener('click', () => {
+    els.driverReportForm?.classList.add('hidden');
+  });
+  els.refreshAlertsBtn?.addEventListener('click', () => {
+    refreshTrafficAndDriverAlerts({ force: true });
+  });
+
+  els.driverReportForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    addDriverAlert({
+      type: els.reportTypeSelect.value,
+      streetLabel: els.reportStreetInput.value.trim() || state.destination.label,
+      lat: state.destination.lat,
+      lon: state.destination.lon,
+      note: els.reportNoteInput.value.trim()
+    });
+    state.driverAlerts = loadDriverAlerts();
+    els.driverReportForm.classList.add('hidden');
+    syncAlertsBadgeAndMapPins();
+    renderAlertsTab();
+  });
+
+  els.alertCategoryTabs?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-alert-cat]');
+    if (!btn) return;
+    state.alertFilter = btn.getAttribute('data-alert-cat') || 'all';
+    renderAlertsTab();
+  });
+
+  els.alertsFeedList?.addEventListener('click', (e) => {
+    const locBtn = e.target.closest('[data-alert-locate]');
+    if (locBtn) {
+      const [latStr, lonStr] = (locBtn.getAttribute('data-alert-locate') || '').split(',');
+      const lat = Number(latStr);
+      const lon = Number(lonStr);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        switchAppTab('map');
+        panMapToCoords(lat, lon, 16);
+      }
+      return;
+    }
+    const delBtn = e.target.closest('[data-alert-delete]');
+    if (delBtn) {
+      const id = delBtn.getAttribute('data-alert-delete');
+      state.driverAlerts = removeDriverAlert(id);
+      syncAlertsBadgeAndMapPins();
+      renderAlertsTab();
+    }
+  });
+
+  // 設定分頁：座駕車型選擇
+  els.vehicleProfileTabs?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vehicle-profile]');
+    if (!btn) return;
+    const nextProf = saveVehicleProfile(btn.getAttribute('data-vehicle-profile'));
+    state.vehicleProfile = nextProf;
+    renderVehicleProfileTabs();
+    if (nextProf === 'ev') {
+      setActiveCategory('ev');
+    } else if (nextProf === 'motorcycle') {
+      setActiveCategory('motorcycle');
+    } else {
+      renderCarparkCards();
+    }
   });
 
   els.refreshAiBtn.addEventListener('click', () => {
@@ -2504,6 +3192,9 @@ function handleMapDestinationPick(destPayload, onlyUpdateLabel = false) {
 
 function scrollToCarparkCard(parkId) {
   if (!parkId) return;
+  if (state.activeTab !== 'map') {
+    switchAppTab('map');
+  }
   if (!state.listOpen) {
     setListOpen(true, { scroll: false });
   }
@@ -2518,8 +3209,10 @@ function scrollToCarparkCard(parkId) {
 }
 
 function initApp() {
-  applySkinToDocument(state.activeSkinId);
+  const bootSkin = applySkinToDocument(state.activeSkinId);
   renderSkinSwitcher();
+  renderMapCategoryPills();
+  renderVehicleProfileTabs();
   renderActiveDestination();
   renderFavorites();
   renderHkIslandZoneChips();
@@ -2534,9 +3227,13 @@ function initApp() {
     onSelectDestination: handleMapDestinationPick,
     onScrollToCard: scrollToCarparkCard
   });
+  if (bootSkin.isLight) {
+    setParkingMapTileStyle('hk_official');
+  }
   bindEvents();
   registerServiceWorker();
   syncParkingData();
+  refreshTrafficAndDriverAlerts();
 }
 
 initApp();

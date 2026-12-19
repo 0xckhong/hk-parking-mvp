@@ -5,6 +5,29 @@ const LAST_DEST_KEY = 'hk_parking_last_dest_v1';
 const CUSTOM_FEE_NOTES_KEY = 'hk_parking_custom_fee_notes_v1';
 const CUSTOM_DIFFICULTY_KEY = 'hk_parking_custom_difficulty_v1';
 const SUPABASE_LOCAL_CFG_KEY = 'hk_parking_supabase_anon_cfg_v1';
+const VEHICLE_PROFILE_KEY = 'hk_parking_vehicle_profile_v1';
+
+export function loadVehicleProfile() {
+  try {
+    const raw = localStorage.getItem(VEHICLE_PROFILE_KEY);
+    if (raw === 'car' || raw === 'suv' || raw === 'ev' || raw === 'motorcycle') {
+      return raw;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'car';
+}
+
+export function saveVehicleProfile(profileId) {
+  const valid = ['car', 'suv', 'ev', 'motorcycle'].includes(profileId) ? profileId : 'car';
+  try {
+    localStorage.setItem(VEHICLE_PROFILE_KEY, valid);
+  } catch {
+    // Ignore
+  }
+  return valid;
+}
 
 export function loadCustomDifficultyMap() {
   try {

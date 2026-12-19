@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>香港即時搵位導航 PWA</title>
-  <meta name="description" content="香港自用即時停車場空位查詢、滿座風險預測及高德/Google雙地圖一鍵導航" />
+  <meta name="description" content="香港自用即時停車場空位查詢、滿座風險預測、路邊咪錶雷達、充電站、骨位、抄牌交通通報及高德/Google雙地圖一鍵導航" />
 
   <!-- 首幀零閃爍載入已儲存嘅車機 Skin -->
   <script>
@@ -24,7 +24,7 @@
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
 
-  <!-- 車機儀錶板與工業字體 (Chakra Petch / Oswald / JetBrains Mono / Plus Jakarta Sans) -->
+  <!-- 車機儀錶板與工業字體 -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@500;700;800&family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet" />
@@ -47,9 +47,6 @@
     .safe-top {
       padding-top: max(0.75rem, env(safe-area-inset-top));
     }
-    .safe-bottom {
-      padding-bottom: max(1.75rem, env(safe-area-inset-bottom));
-    }
     .no-scrollbar::-webkit-scrollbar {
       display: none;
     }
@@ -61,48 +58,46 @@
 </head>
 <body class="text-slate-50 min-h-screen antialiased">
 
-  <!-- 頂部固定同步狀態列 + 一鍵換 Skin 按鈕 -->
+  <!-- 頂部固定同步狀態列 + 一鍵換 Skin / 刷新按鈕 -->
   <header class="sticky top-0 z-30 skin-header safe-top">
-    <div class="max-w-lg mx-auto px-4 pb-3 flex items-center justify-between gap-2">
+    <div class="max-w-lg mx-auto px-4 pb-2.5 flex items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <span class="skin-top-pill inline-flex items-center justify-center w-6 h-6 font-black text-xs tracking-tighter skin-num">P</span>
           <h1 class="text-base font-extrabold tracking-tight text-white truncate">HK PARKING</h1>
-          <span class="text-[11px] text-slate-400 font-semibold hidden sm:inline">即時搵位</span>
+          <span class="text-[11px] text-slate-400 font-semibold hidden sm:inline">全港搵位雷達</span>
         </div>
-        <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-300/90">
+        <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-300/90">
           <span id="syncDot" class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
           <span id="syncStatusText" class="truncate skin-num">正在連線資料一線通...</span>
         </div>
       </div>
 
       <div class="shrink-0 flex items-center gap-1.5">
-        <!-- 一鍵打開 Skin 面板 + 一鍵秒轉下一款 Skin -->
         <div class="inline-flex items-center">
           <button
             id="skinToggleBtn"
             type="button"
             class="skin-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold active:scale-[0.97] transition rounded-r-none border-r-0"
-            title="展開 4 款車機主題面板"
+            title="打開主題及座駕設定"
           >
             <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
               <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
             </svg>
-            <span id="skinCurrentLabel" class="skin-num max-w-[84px] truncate">GT Cockpit</span>
+            <span id="skinCurrentLabel" class="skin-num max-w-[86px] truncate">GT Cockpit</span>
           </button>
           <button
             id="skinHeaderCycleBtn"
             type="button"
             class="skin-btn-secondary inline-flex items-center justify-center px-2 py-2 text-xs font-extrabold active:scale-[0.95] transition rounded-l-none"
-            title="一鍵秒轉下一款 Skin"
-            aria-label="一鍵秒轉下一款 Skin"
+            title="一鍵秒轉下一款主題（含清爽白晝）"
+            aria-label="一鍵秒轉下一款主題"
           >
             <span style="color: var(--skin-accent)">↻</span>
           </button>
         </div>
 
-        <!-- 刷新空位按鈕 -->
         <button
           id="refreshBtn"
           type="button"
@@ -118,446 +113,638 @@
     </div>
   </header>
 
-  <!-- 主內容區 -->
-  <main class="max-w-lg mx-auto px-3.5 pt-2.5 safe-bottom space-y-2.5">
+  <!-- 主內容區（5 分頁容器，預設直入「地圖」頁） -->
+  <main class="max-w-lg mx-auto px-3.5 pt-2.5 safe-bottom-tabs space-y-2.5">
 
-    <!-- 一鍵換 Skin 視覺切換面板 -->
-    <section id="skinPickerDrawer" class="hidden skin-panel p-3.5 space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <div class="text-xs font-extrabold text-white tracking-wide">INTERFACE SKIN // 車機主題切換</div>
-          <div class="text-[11px] text-slate-400">即時套用並自動記憶於本機（可於 skins.js 自由擴充）</div>
-        </div>
-        <button
-          id="skinQuickCycleBtn"
-          type="button"
-          class="skin-btn-primary px-2.5 py-1.5 text-[11px] font-extrabold active:scale-[0.97] transition shrink-0"
-        >
-          下一款 ↻
-        </button>
-      </div>
-      <div id="skinGridContainer" class="grid grid-cols-2 gap-2"></div>
-    </section>
-
-    <!-- A. 精簡搜尋欄、快捷動作與雙摺疊抽屜 -->
-    <section class="skin-panel p-3 space-y-2.5">
-      <!-- 搜尋欄 -->
-      <form id="searchForm" class="flex gap-2">
-        <div class="relative flex-1">
-          <input
-            id="searchInput"
-            type="search"
-            enterkeyhint="search"
-            autocomplete="off"
-            placeholder="搜尋目的地（如：東大街、朗豪坊、奧海城）"
-            class="skin-input w-full min-h-[42px] pl-3.5 pr-9 text-slate-100 placeholder-slate-500 text-sm"
-          />
-          <button
-            id="clearSearchBtn"
-            type="button"
-            class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-800/80 text-slate-400 hover:text-white text-xs flex items-center justify-center"
-            aria-label="清除搜尋字詞"
-          >✕</button>
-        </div>
-        <button
-          id="searchSubmitBtn"
-          type="submit"
-          class="skin-btn-primary shrink-0 min-h-[42px] px-4 font-extrabold text-sm active:scale-[0.98] transition"
-        >
-          搜尋
-        </button>
-      </form>
-
-      <!-- 多引擎地點即時建議／候選清單 -->
-      <div id="searchCandidatesBox" class="hidden skin-subbox divide-y divide-slate-800/80 overflow-hidden"></div>
-
-      <!-- 搜尋/定位提示訊息 -->
-      <div id="locationFeedback" class="hidden text-xs px-3 py-2 skin-subbox text-slate-300"></div>
-
-      <!-- 4 粒緊湊一鍵動作掣：GPS 定位 / 收藏 / 常用分區 / 篩選 -->
-      <div class="grid grid-cols-4 gap-1.5">
-        <button
-          id="gpsBtn"
-          type="button"
-          class="skin-btn-secondary min-h-[38px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
-          </svg>
-          <span id="gpsBtnText" class="truncate">GPS 定位</span>
-        </button>
-
-        <button
-          id="openSaveFavBtn"
-          type="button"
-          class="skin-btn-secondary min-h-[38px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          <svg class="w-3.5 h-3.5 shrink-0 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
-          </svg>
-          <span>收藏</span>
-        </button>
-
-        <button
-          id="toggleQuickHubBtn"
-          type="button"
-          aria-expanded="false"
-          class="skin-btn-secondary min-h-[38px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          <span>常用分區 ▾</span>
-        </button>
-
-        <button
-          id="toggleFiltersBtn"
-          type="button"
-          aria-expanded="false"
-          class="skin-btn-secondary min-h-[38px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
-        >
-          <span id="toggleFiltersBtnLabel">篩選</span>
-        </button>
-      </div>
-
-      <!-- 可收合抽屜 1：常用快捷鍵 + 港島分區直達 + 新增收藏表單 -->
-      <div id="quickHubDrawer" class="hidden space-y-2.5 pt-2" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <!-- 內嵌自訂別名收藏表單 -->
-        <form id="saveFavForm" class="hidden skin-subbox p-3 space-y-2.5">
-          <div class="flex items-center justify-between text-xs text-amber-300 font-semibold">
-            <span>儲存常用目的地（自訂俗稱別名）</span>
-            <span id="saveFavCoords" class="text-slate-500 skin-num"></span>
-          </div>
-          <div class="flex gap-2">
+    <!-- ===================================================================
+         TAB 1: 🗺️ 地圖（預設開啟首屏：懸浮搜尋 + 8 大分類膠囊 + 分層聚類地圖 + 按需列表）
+         =================================================================== -->
+    <div id="tabPanelMap" data-tab-panel="map" class="space-y-2">
+      <!-- A. 精簡搜尋欄、快捷動作與雙摺疊抽屜 -->
+      <section class="skin-panel p-2.5 space-y-2">
+        <form id="searchForm" class="flex gap-2">
+          <div class="relative flex-1">
             <input
-              id="favAliasInput"
-              type="text"
-              maxlength="24"
-              placeholder="例如：石硤尾 JCCAC、阿媽屋企"
-              class="skin-input flex-1 min-h-[40px] px-3 text-slate-100 text-sm"
+              id="searchInput"
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              placeholder="搜尋停車場或地點（如：康城、東大街、朗豪坊）"
+              class="skin-input w-full min-h-[40px] pl-3.5 pr-9 text-slate-100 placeholder-slate-500 text-sm"
             />
             <button
-              type="submit"
-              class="skin-btn-primary px-3.5 min-h-[40px] font-extrabold text-xs"
-            >儲存</button>
-            <button
-              id="cancelSaveFavBtn"
+              id="clearSearchBtn"
               type="button"
-              class="skin-btn-secondary px-3 min-h-[40px] text-xs"
-            >取消</button>
-          </div>
-        </form>
-
-        <!-- 常用目的地快捷標籤列 -->
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between text-[11px] text-slate-400 uppercase tracking-wider">
-            <span>SAVED DESTINATIONS // 常用快捷鍵</span>
-            <button id="restorePresetsBtn" type="button" class="hidden hover:underline" style="color: var(--skin-accent)">還原預設</button>
-          </div>
-          <div id="favoritesContainer" class="flex flex-wrap gap-1.5"></div>
-        </div>
-
-        <!-- 港島區熱門泊車分區一鍵直達列 -->
-        <div class="space-y-1.5 pt-1.5" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-          <div class="text-[11px] text-slate-400 uppercase tracking-wider">
-            HK ISLAND ZONES // 港島分區直達
-          </div>
-          <div id="hkIslandZonesContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-        </div>
-      </div>
-
-      <!-- 可收合抽屜 2：預計到達時段 + 範圍 + 排序 -->
-      <div id="filtersDrawer" class="hidden space-y-2.5 pt-2" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <!-- 預計到達時間切換列 -->
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">到達</span>
-          <div class="grid grid-cols-2 gap-1.5 flex-1">
-            <button
-              id="etaNowBtn"
-              type="button"
-              class="min-h-[38px] text-xs font-extrabold border transition skin-seg-active"
-            >
-              而家即時
-            </button>
-            <button
-              id="etaScheduledBtn"
-              type="button"
-              class="min-h-[38px] text-xs font-bold border transition skin-seg-idle"
-            >
-              預計到達時段
-            </button>
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-800/80 text-slate-400 hover:text-white text-xs flex items-center justify-center"
+              aria-label="清除搜尋字詞"
+            >✕</button>
           </div>
           <button
-            id="openSupabaseCfgBtn"
-            type="button"
-            class="shrink-0 min-h-[38px] px-2.5 skin-seg-idle text-xs text-slate-400 hover:text-slate-200 transition flex items-center justify-center"
-            title="設定 Supabase 唯讀預測庫連線"
-            aria-label="設定 Supabase 唯讀預測庫連線"
+            id="searchSubmitBtn"
+            type="submit"
+            class="skin-btn-primary shrink-0 min-h-[40px] px-3.5 font-extrabold text-sm active:scale-[0.98] transition"
           >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            搜尋
+          </button>
+        </form>
+
+        <div id="searchCandidatesBox" class="hidden skin-subbox divide-y divide-slate-800/80 overflow-hidden"></div>
+        <div id="locationFeedback" class="hidden text-xs px-3 py-2 skin-subbox text-slate-300"></div>
+
+        <!-- 4 粒緊湊一鍵動作掣：GPS 定位 / 收藏 / 常用分區 / 篩選 -->
+        <div class="grid grid-cols-4 gap-1.5">
+          <button
+            id="gpsBtn"
+            type="button"
+            class="skin-btn-secondary min-h-[36px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
             </svg>
+            <span id="gpsBtnText" class="truncate">GPS 定位</span>
+          </button>
+
+          <button
+            id="openSaveFavBtn"
+            type="button"
+            class="skin-btn-secondary min-h-[36px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <svg class="w-3.5 h-3.5 shrink-0 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+            </svg>
+            <span>收藏</span>
+          </button>
+
+          <button
+            id="toggleQuickHubBtn"
+            type="button"
+            aria-expanded="false"
+            class="skin-btn-secondary min-h-[36px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <span>常用分區 ▾</span>
+          </button>
+
+          <button
+            id="toggleFiltersBtn"
+            type="button"
+            aria-expanded="false"
+            class="skin-btn-secondary min-h-[36px] px-1.5 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-[0.98] transition whitespace-nowrap"
+          >
+            <span id="toggleFiltersBtnLabel">篩選</span>
           </button>
         </div>
 
-        <!-- 星期幾 + 幾點鐘 選擇面板 -->
-        <div id="etaPickerPanel" class="hidden skin-subbox p-2.5 space-y-2.5">
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-bold text-slate-200">查詢未來時段滿座風險預測</span>
-            <span id="etaActiveSlotLabel" class="font-bold skin-num" style="color: var(--skin-accent)"></span>
+        <!-- 可收合抽屜 1：常用快捷鍵 + 港島分區直達 + 新增收藏表單 -->
+        <div id="quickHubDrawer" class="hidden space-y-2.5 pt-2" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+          <form id="saveFavForm" class="hidden skin-subbox p-3 space-y-2.5">
+            <div class="flex items-center justify-between text-xs text-amber-300 font-semibold">
+              <span>儲存常用目的地（自訂俗稱別名）</span>
+              <span id="saveFavCoords" class="text-slate-500 skin-num"></span>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="favAliasInput"
+                type="text"
+                maxlength="24"
+                placeholder="例如：石硤尾 JCCAC、阿媽屋企"
+                class="skin-input flex-1 min-h-[40px] px-3 text-slate-100 text-sm"
+              />
+              <button type="submit" class="skin-btn-primary px-3.5 min-h-[40px] font-extrabold text-xs">儲存</button>
+              <button id="cancelSaveFavBtn" type="button" class="skin-btn-secondary px-3 min-h-[40px] text-xs">取消</button>
+            </div>
+          </form>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 uppercase tracking-wider">
+              <span>SAVED DESTINATIONS // 常用快捷鍵</span>
+              <button id="restorePresetsBtn" type="button" class="hidden hover:underline" style="color: var(--skin-accent)">還原預設</button>
+            </div>
+            <div id="favoritesContainer" class="flex flex-wrap gap-1.5"></div>
           </div>
-          <div id="etaWeekdayTabs" class="grid grid-cols-7 gap-1"></div>
-          <div class="flex items-center gap-2">
-            <select
-              id="etaTimeSelect"
-              aria-label="預計到達時間"
-              class="skin-input min-h-[38px] px-2.5 text-slate-100 text-sm font-bold skin-num"
-            ></select>
-            <div id="etaQuickSlots" class="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+
+          <div class="space-y-1.5 pt-1.5" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+            <div class="text-[11px] text-slate-400 uppercase tracking-wider">HK ISLAND ZONES // 港島分區直達</div>
+            <div id="hkIslandZonesContainer" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
           </div>
         </div>
 
-        <!-- 歷史預測數據源設定抽屜 -->
-        <form id="supabaseCfgForm" class="hidden skin-subbox p-3 space-y-2 text-xs">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-sky-300">歷史預測數據源（預設 GitHub 自動統計）</span>
-            <span id="supabaseCfgStatusBadge" class="text-[11px] text-emerald-300 font-semibold"></span>
+        <!-- 可收合抽屜 2：預計到達時段 + 範圍 + 排序 -->
+        <div id="filtersDrawer" class="hidden space-y-2.5 pt-2" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">到達</span>
+            <div class="grid grid-cols-2 gap-1.5 flex-1">
+              <button id="etaNowBtn" type="button" class="min-h-[38px] text-xs font-extrabold border transition skin-seg-active">而家即時</button>
+              <button id="etaScheduledBtn" type="button" class="min-h-[38px] text-xs font-bold border transition skin-seg-idle">預計到達時段</button>
+            </div>
+            <button
+              id="openSupabaseCfgBtn"
+              type="button"
+              class="shrink-0 min-h-[38px] px-2.5 skin-seg-idle text-xs text-slate-400 hover:text-slate-200 transition flex items-center justify-center"
+              title="設定預測數據源"
+              aria-label="設定預測數據源"
+            >⚙️</button>
           </div>
-          <p class="text-[11px] text-slate-400 leading-relaxed">
-            預設已直連你嘅 GitHub <code class="text-emerald-300">parking-stats</code> 分支（每 30 分鐘自動儲數據，免填任何 Key）。如需改連自建 Supabase，只可填入唯讀 <code class="text-emerald-300">SUPABASE_ANON_KEY</code>。
-          </p>
+
+          <div id="etaPickerPanel" class="hidden skin-subbox p-2.5 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-slate-200">查詢未來時段滿座風險預測</span>
+              <span id="etaActiveSlotLabel" class="font-bold skin-num" style="color: var(--skin-accent)"></span>
+            </div>
+            <div id="etaWeekdayTabs" class="grid grid-cols-7 gap-1"></div>
+            <div class="flex items-center gap-2">
+              <select id="etaTimeSelect" aria-label="預計到達時間" class="skin-input min-h-[38px] px-2.5 text-slate-100 text-sm font-bold skin-num"></select>
+              <div id="etaQuickSlots" class="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
+            </div>
+          </div>
+
+          <form id="supabaseCfgForm" class="hidden skin-subbox p-3 space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sky-300">歷史預測數據源（預設 GitHub 自動統計）</span>
+              <span id="supabaseCfgStatusBadge" class="text-[11px] text-emerald-300 font-semibold"></span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              預設已直連 GitHub <code class="text-emerald-300">parking-stats</code> 分支（免填 Key）。如需改連自建 Supabase，只可填入唯讀 <code class="text-emerald-300">SUPABASE_ANON_KEY</code>。
+            </p>
+            <input id="supabaseUrlInput" type="url" placeholder="https://your-project-ref.supabase.co" class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs" />
+            <input id="supabaseAnonKeyInput" type="text" autocomplete="off" placeholder="SUPABASE_ANON_KEY" class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs font-mono" />
+            <div id="supabaseCfgAlert" class="hidden px-2.5 py-1.5 rounded text-[11px]"></div>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button id="clearSupabaseCfgBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5 text-slate-400 hover:text-rose-300">清除</button>
+              <button id="closeSupabaseCfgBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5">關閉</button>
+              <button type="submit" class="skin-btn-primary px-3 py-1.5 font-bold">儲存並查詢</button>
+            </div>
+          </form>
+
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">範圍</span>
+            <div id="radiusTabs" class="grid grid-cols-4 gap-1.5 flex-1"></div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">排序</span>
+            <div id="sortTabs" class="grid grid-cols-4 gap-1.5 flex-1"></div>
+          </div>
+        </div>
+
+        <!-- 目前鎖定目的地狀態列 -->
+        <div class="skin-dest-plaque pt-1.5 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0 flex items-center gap-1.5">
+            <svg class="w-4 h-4 shrink-0" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 17L17 7"/><path d="M7 7h10v10"/>
+            </svg>
+            <span class="text-slate-300 text-[11px] font-semibold shrink-0">目的地</span>
+            <span id="activeDestName" class="text-white font-extrabold truncate text-sm">載入中...</span>
+          </div>
+          <span id="activeDestCoords" class="text-slate-400/90 skin-num text-[11px] shrink-0"></span>
+        </div>
+      </section>
+
+      <!-- B. 橫向 8 大分類篩選膠囊列（全部 / 停車場 / 錶位 / 優惠 / 充電 / 泊街夜泊 / 骨位 / 廁所） -->
+      <div id="mapCategoryPills" class="map-cat-strip no-scrollbar" role="tablist" aria-label="車位及司機配套分類"></div>
+      <div id="venueTypeTabs" class="hidden"></div>
+
+      <!-- C. 主角互動地圖搜尋與分層聚類／即時空位／時租面板 -->
+      <section id="mapPanel" class="skin-panel overflow-hidden map-panel-stack">
+        <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-xs" style="border-bottom: 1px var(--skin-divider-style) var(--skin-panel-border)">
+          <div class="min-w-0 flex items-center gap-1.5 text-slate-300">
+            <span class="shrink-0">🗺️</span>
+            <span id="mapToolbarHint" class="truncate text-[11px]">拖動地圖可「在此區域搵位」，點圓圈數字逐級放大</span>
+          </div>
+          <div class="shrink-0 flex items-center gap-1">
+            <button id="mapTapPickBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">📍 選點</button>
+            <button id="mapStyleBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">🌙 夜視圖</button>
+            <button id="mapExpandBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">⤢ 加大</button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <div id="parkingMapCanvas" class="w-full" style="height: clamp(370px, 54dvh, 520px);"></div>
+
+          <div id="mapLabelModeToggle" class="map-floating-ctrl top-2.5 left-2.5 map-mode-pill" role="group" aria-label="地圖標示模式">
+            <button type="button" data-map-label-mode="vacancy" class="map-mode-pill__btn is-active" aria-pressed="true">🅿️ 車位</button>
+            <button type="button" data-map-label-mode="rate" class="map-mode-pill__btn" aria-pressed="false">💰 時租</button>
+          </div>
+
+          <div id="mapViewportBadge" class="hidden map-floating-ctrl top-2.5 right-2.5 map-viewport-badge pointer-events-none skin-num"></div>
+
+          <button
+            id="mapSearchHereBtn"
+            type="button"
+            class="hidden skin-btn-primary map-floating-ctrl bottom-2.5 left-1/2 -translate-x-1/2 px-3.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5 shadow-xl whitespace-nowrap active:scale-[0.97] transition"
+          >
+            <span>🔍 在此區域搵位</span>
+          </button>
+
+          <div id="mapEmptyOverlay" class="hidden map-empty-overlay flex items-center gap-2">
+            <span id="mapEmptyText" class="text-xs font-bold text-slate-100 whitespace-nowrap">附近暫無車位</span>
+            <button id="mapExpandRadiusBtn" type="button" class="hidden skin-btn-primary px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap"></button>
+          </div>
+
+          <div id="mapCenterCrosshair" class="hidden map-center-crosshair pointer-events-none" aria-hidden="true">+</div>
+
+          <button
+            id="mapRecenterBtn"
+            type="button"
+            class="map-floating-ctrl map-floating-btn-dark bottom-2.5 left-2.5 px-2.5 py-1.5 text-[11px] font-bold shadow-lg active:scale-[0.97] transition"
+            title="回到目前鎖定目的地"
+          >
+            🎯 回目的地
+          </button>
+        </div>
+
+        <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] text-slate-400 overflow-x-auto no-scrollbar" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>充足</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>緊張</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-400"></span>已滿</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>咪錶</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-teal-400"></span>充電</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-slate-400"></span>登記</span>
+          </div>
+          <span id="mapLegendModeHint" class="shrink-0 text-slate-500">放大睇各場即時空位 · 點標記開路線</span>
+        </div>
+      </section>
+
+      <!-- D. 精簡統計列 + 按需展開列表／語音 AI 快捷列 -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between px-1 text-[11px] text-slate-400 gap-2">
+          <span id="resultSummaryText" class="truncate skin-num">正在載入附近停車場...</span>
+          <span id="activeFilterSummary" class="shrink-0 text-slate-400/90 skin-num"></span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="toggleListBtn"
+            type="button"
+            aria-expanded="false"
+            class="skin-btn-primary flex-1 min-h-[42px] px-4 text-sm font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition"
+          >
+            <span>☰</span>
+            <span id="toggleListBtnLabel">展開停車場列表</span>
+            <span id="toggleListChevron" class="text-xs">▾</span>
+          </button>
+
+          <button
+            id="aiAnalyzeBtn"
+            type="button"
+            class="skin-btn-secondary shrink-0 min-h-[42px] px-3.5 inline-flex items-center gap-1.5 text-xs font-bold transition active:scale-[0.98]"
+          >
+            <span>🎙️</span>
+            <span id="aiAnalyzeBtnText">AI 顧問</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="apiErrorBox" class="hidden skin-panel border-rose-500/50 p-4 text-sm text-rose-200 space-y-2">
+        <div class="font-bold text-rose-300">無法拉取政府即時空位資料</div>
+        <p id="apiErrorMessage" class="text-xs text-rose-200/90"></p>
+        <button id="retryApiBtn" type="button" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">立即重試連線</button>
+      </div>
+
+      <section id="carparkListSection" class="hidden space-y-2.5 pb-4">
+        <div class="flex items-center justify-between px-1 text-xs text-slate-400">
+          <span id="listSectionHeading" class="font-bold text-slate-200">附近詳細列表</span>
+          <button id="closeListBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-[11px] font-bold">收起列表 ▲</button>
+        </div>
+        <div id="carparkList" class="space-y-3.5"></div>
+      </section>
+    </div>
+
+    <!-- ===================================================================
+         TAB 2: 🏠 首頁（8 大司機快捷宮格 + 免費語音 AI 入口 + 附近橫滑卡 + 商場免泊優惠專區）
+         =================================================================== -->
+    <div id="tabPanelHome" data-tab-panel="home" class="hidden space-y-3">
+      <!-- 目的地快速跳轉搜尋卡 -->
+      <section class="skin-panel p-3 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[11px] text-slate-400 font-semibold">目前鎖定目的地</div>
+          <div id="homeDestTitle" class="text-sm font-extrabold text-white truncate mt-0.5">載入中...</div>
+        </div>
+        <button
+          id="homeJumpSearchBtn"
+          type="button"
+          class="skin-btn-secondary shrink-0 px-3 py-2 text-xs font-extrabold flex items-center gap-1.5"
+        >
+          <span>🔍</span>
+          <span>轉目的地 / 地圖</span>
+        </button>
+      </section>
+
+      <!-- 免費廣東話語音 AI 泊車助手 Hero Card（零 PRO 課金牆） -->
+      <button
+        id="homeVoiceAiHero"
+        type="button"
+        class="skin-card skin-card--top w-full p-3.5 text-left flex items-center justify-between gap-3 active:scale-[0.99] transition"
+      >
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="w-11 h-11 rounded-2xl skin-top-pill flex items-center justify-center text-xl shrink-0 shadow-md">🎙️</span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-sm font-extrabold text-white">AI 廣東話語音泊車助手</span>
+              <span class="px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">FREE 免課金</span>
+            </div>
+            <div class="text-xs text-slate-300 truncate mt-0.5">點一下直接用廣東話問位（空位・免泊・限高・避窄場）</div>
+          </div>
+        </div>
+        <span class="text-slate-400 text-base font-bold shrink-0">›</span>
+      </button>
+
+      <!-- 8 大司機實用功能宮格 -->
+      <section class="grid grid-cols-4 gap-2" id="homeUtilityGrid">
+        <button type="button" data-home-action="cat:carpark" class="home-grid-btn">
+          <span class="home-grid-icon bg-sky-500/15 text-sky-400">🏢</span>
+          <span class="text-xs font-extrabold text-slate-100">停車場</span>
+        </button>
+        <button type="button" data-home-action="scroll-perks" class="home-grid-btn">
+          <span class="home-grid-icon bg-rose-500/15 text-rose-400">🏷️</span>
+          <span class="text-xs font-extrabold text-slate-100">泊車優惠</span>
+        </button>
+        <button type="button" data-home-action="cat:meter" class="home-grid-btn">
+          <span class="home-grid-icon bg-emerald-500/15 text-emerald-400">📍</span>
+          <span class="text-xs font-extrabold text-slate-100">錶位雷達</span>
+        </button>
+        <button type="button" data-home-action="cat:motorcycle" class="home-grid-btn">
+          <span class="home-grid-icon bg-purple-500/15 text-purple-400">🏍️</span>
+          <span class="text-xs font-extrabold text-slate-100">電單車骨位</span>
+        </button>
+        <button type="button" data-home-action="cat:toilet" class="home-grid-btn">
+          <span class="home-grid-icon bg-blue-500/15 text-blue-400">🚻</span>
+          <span class="text-xs font-extrabold text-slate-100">司機廁所</span>
+        </button>
+        <button type="button" data-home-action="cat:night" class="home-grid-btn">
+          <span class="home-grid-icon bg-indigo-500/15 text-indigo-400">🌙</span>
+          <span class="text-xs font-extrabold text-slate-100">免錶泊街</span>
+        </button>
+        <button type="button" data-home-action="tab:alerts" class="home-grid-btn">
+          <span class="home-grid-icon bg-red-500/15 text-red-400">⚠️</span>
+          <span class="text-xs font-extrabold text-slate-100">抄牌報料</span>
+        </button>
+        <button type="button" data-home-action="cat:ev" class="home-grid-btn">
+          <span class="home-grid-icon bg-amber-500/15 text-amber-400">⚡</span>
+          <span class="text-xs font-extrabold text-slate-100">充電站</span>
+        </button>
+      </section>
+
+      <!-- 附近精選車場（橫向滑動快覽：包埋即時空位＋時租＋步程＋難度） -->
+      <section class="space-y-2">
+        <div class="flex items-center justify-between px-1">
+          <span class="text-sm font-extrabold text-white">附近精選車場</span>
+          <button id="homeViewAllMapBtn" type="button" class="text-xs font-bold hover:underline" style="color: var(--skin-accent)">地圖查看全部 →</button>
+        </div>
+        <div id="homeNearbyCarousel" class="home-nearby-scroll no-scrollbar"></div>
+      </section>
+
+      <!-- 商場免費泊車優惠速查（可搜尋全港 200+ 商場免泊門檻＋即時空位） -->
+      <section id="homePerksSection" class="skin-panel p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-sm font-extrabold text-white">🏷️ 商場免泊及泊車轉乘優惠</div>
+            <div class="text-[11px] text-slate-400">按距離排序 · 同步顯示即時空位與時租</div>
+          </div>
+          <button id="homePerksOnMapBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5 text-[11px] font-bold shrink-0">地圖睇優惠</button>
+        </div>
+        <input
+          id="perkSearchInput"
+          type="search"
+          placeholder="篩選商場或優惠（如：海港城、置富、戲票、泊車轉乘）"
+          class="skin-input w-full min-h-[38px] px-3 text-slate-100 placeholder-slate-500 text-xs"
+        />
+        <div id="homePerksList" class="space-y-2"></div>
+      </section>
+    </div>
+
+    <!-- ===================================================================
+         TAB 3: 🎙️ AI助手（免費廣東話語音問位 + 語音朗讀回覆 + 策略顧問）
+         =================================================================== -->
+    <div id="tabPanelAi" data-tab-panel="ai" class="hidden space-y-2.5">
+      <section id="aiAdvisorPanel" class="skin-panel p-3.5 space-y-3 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-sm font-extrabold text-white tracking-wide">🎙️ AI 泊車助手（廣東話語音＋策略）</span>
+            <span id="aiDifficultyBadge" class="skin-chip px-2 py-0.5 text-[11px] font-bold">準備就緒</span>
+          </div>
+          <button id="closeAiPanelBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-[11px] font-bold shrink-0">回地圖</button>
+        </div>
+
+        <!-- 廣東話語音對話大按鈕列 -->
+        <div class="skin-subbox p-3 space-y-2">
+          <div class="flex items-center gap-2">
+            <button
+              id="aiVoiceBtn"
+              type="button"
+              class="skin-btn-primary flex-1 min-h-[44px] px-4 text-xs font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition"
+            >
+              <span id="aiVoiceBtnIcon">🎙️</span>
+              <span id="aiVoiceBtnLabel">按一下講廣東話問位（免費）</span>
+            </button>
+            <button
+              id="aiSpeakBtn"
+              type="button"
+              class="skin-btn-secondary shrink-0 min-h-[44px] px-3 text-xs font-bold flex items-center justify-center gap-1"
+              title="用廣東話讀出策略建議"
+            >
+              <span>🔊</span>
+              <span>朗讀</span>
+            </button>
+          </div>
+          <div id="aiVoiceStatus" class="text-[11px] text-slate-400">
+            支援直接講廣東話（例如：「附近七人車泊三個鐘邊度最抵又唔窄？」）
+          </div>
+        </div>
+
+        <div id="aiQuickPrompts" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+        <div id="aiSummaryText" class="skin-subbox p-3 text-slate-100 leading-relaxed whitespace-pre-line">點選上方情境或按麥克風講廣東話，即時綜合空位、咪錶、限高及免泊優惠為你揀場。</div>
+
+        <form id="aiAskForm" class="flex gap-1.5">
           <input
-            id="supabaseUrlInput"
-            type="url"
-            placeholder="https://your-project-ref.supabase.co"
-            class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs"
-          />
-          <input
-            id="supabaseAnonKeyInput"
+            id="aiQuestionInput"
             type="text"
-            autocomplete="off"
-            placeholder="SUPABASE_ANON_KEY (eyJ... 或 sb_publishable_...)"
-            class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs font-mono"
+            maxlength="80"
+            placeholder="輸入或語音問泊車顧問（如：邊個場有充電位又好泊？）"
+            class="skin-input flex-1 min-h-[40px] px-3 text-slate-100 placeholder-slate-500 text-xs"
           />
-          <div id="supabaseCfgAlert" class="hidden px-2.5 py-1.5 rounded text-[11px]"></div>
-          <div class="flex items-center justify-end gap-2 pt-1">
-            <button id="clearSupabaseCfgBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5 text-slate-400 hover:text-rose-300">清除</button>
-            <button id="closeSupabaseCfgBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5">關閉</button>
-            <button type="submit" class="skin-btn-primary px-3 py-1.5 font-bold">儲存並查詢</button>
+          <button
+            id="aiAskSubmitBtn"
+            type="submit"
+            class="skin-btn-primary shrink-0 px-3.5 min-h-[40px] font-extrabold text-xs active:scale-[0.98] transition"
+          >
+            發問
+          </button>
+        </form>
+
+        <form id="aiKeyCfgForm" class="hidden skin-subbox p-2.5 space-y-2 text-[11px]">
+          <div class="flex items-center justify-between font-bold text-sky-300">
+            <span>香港直連 LLM 金鑰設定（選配・僅存本機）</span>
+            <span class="text-slate-400 font-normal">預設免 Key 用內置引擎</span>
+          </div>
+          <div class="flex gap-1.5">
+            <select id="aiProviderSelect" class="skin-input min-h-[34px] px-2 text-slate-100 text-xs">
+              <option value="openrouter">OpenRouter (香港免VPN)</option>
+              <option value="deepseek">DeepSeek 官方 API</option>
+            </select>
+            <input id="aiModelInput" type="text" placeholder="deepseek/deepseek-chat" class="skin-input flex-1 min-h-[34px] px-2.5 text-slate-100 text-xs font-mono" />
+          </div>
+          <input id="aiApiKeyInput" type="password" autocomplete="off" placeholder="貼上 OpenRouter 或 DeepSeek API Key（留空則用內置引擎）" class="skin-input w-full min-h-[34px] px-2.5 text-slate-100 text-xs font-mono" />
+          <div class="flex items-center justify-end gap-1.5">
+            <button id="clearAiKeyBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-slate-400 hover:text-rose-300">清除</button>
+            <button type="submit" class="skin-btn-primary px-3 py-1 font-bold">儲存並重新分析</button>
           </div>
         </form>
 
-        <!-- 搜尋半徑 -->
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">範圍</span>
-          <div id="radiusTabs" class="grid grid-cols-4 gap-1.5 flex-1"></div>
+        <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
+          <span id="aiProviderText" class="truncate">香港泊車策略引擎</span>
+          <div class="shrink-0 flex items-center gap-2.5">
+            <button id="toggleAiKeyCfgBtn" type="button" class="hover:text-slate-300 underline">AI 金鑰設定</button>
+            <button id="refreshAiBtn" type="button" class="font-semibold hover:underline" style="color: var(--skin-accent)">重新分析</button>
+          </div>
         </div>
-
-        <!-- 排序演算法 -->
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-slate-400 shrink-0 w-9 uppercase">排序</span>
-          <div id="sortTabs" class="grid grid-cols-4 gap-1.5 flex-1"></div>
-        </div>
-      </div>
-
-      <!-- 目前鎖定目的地狀態列（HK Roadsign 主題下自動變身香港高架綠路牌） -->
-      <div class="skin-dest-plaque pt-2 flex items-center justify-between gap-2 text-xs">
-        <div class="min-w-0 flex items-center gap-1.5">
-          <svg class="w-4 h-4 shrink-0" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7 17L17 7"/><path d="M7 7h10v10"/>
-          </svg>
-          <span class="text-slate-300 text-[11px] font-semibold shrink-0">目的地</span>
-          <span id="activeDestName" class="text-white font-extrabold truncate text-sm">載入中...</span>
-        </div>
-        <span id="activeDestCoords" class="text-slate-400/90 skin-num text-[11px] shrink-0"></span>
-      </div>
-    </section>
-
-    <!-- B. 常駐精簡車位類別切換列（全部車位 / 停車場 / 路邊咪錶） -->
-    <div id="venueTypeTabs" class="grid grid-cols-3 gap-1.5"></div>
-
-    <!-- C. 主角互動地圖搜尋與即時車位／咪錶標示面板 -->
-    <section id="mapPanel" class="skin-panel overflow-hidden map-panel-stack">
-      <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs" style="border-bottom: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <div class="min-w-0 flex items-center gap-1.5 text-slate-300">
-          <span class="shrink-0">🗺️</span>
-          <span id="mapToolbarHint" class="truncate text-[11px]">拖動地圖可「在此區域搵位」，或點擊標記睇即時吉位</span>
-        </div>
-        <div class="shrink-0 flex items-center gap-1">
-          <button id="mapTapPickBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">📍 點圖選點</button>
-          <button id="mapStyleBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">🌙 夜視圖</button>
-          <button id="mapExpandBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">⤢ 加大</button>
-        </div>
-      </div>
-
-      <div class="relative">
-        <div id="parkingMapCanvas" class="w-full" style="height: clamp(360px, 52dvh, 480px);"></div>
-
-        <div id="mapLabelModeToggle" class="map-floating-ctrl top-2.5 left-2.5 map-mode-pill" role="group" aria-label="地圖標示模式">
-          <button type="button" data-map-label-mode="vacancy" class="map-mode-pill__btn is-active" aria-pressed="true">🅿️ 車位</button>
-          <button type="button" data-map-label-mode="rate" class="map-mode-pill__btn" aria-pressed="false">💰 時租</button>
-        </div>
-
-        <div id="mapViewportBadge" class="hidden map-floating-ctrl top-2.5 right-2.5 map-viewport-badge pointer-events-none skin-num"></div>
-
-        <button
-          id="mapSearchHereBtn"
-          type="button"
-          class="hidden skin-btn-primary map-floating-ctrl bottom-2.5 left-1/2 -translate-x-1/2 px-3.5 py-1.5 text-xs font-extrabold flex items-center gap-1.5 shadow-xl whitespace-nowrap active:scale-[0.97] transition"
-        >
-          <span>🔍 在此區域搵位</span>
-        </button>
-
-        <div id="mapEmptyOverlay" class="hidden map-empty-overlay flex items-center gap-2">
-          <span id="mapEmptyText" class="text-xs font-bold text-slate-100 whitespace-nowrap">附近暫無車位</span>
-          <button id="mapExpandRadiusBtn" type="button" class="hidden skin-btn-primary px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap"></button>
-        </div>
-
-        <div id="mapCenterCrosshair" class="hidden map-center-crosshair pointer-events-none" aria-hidden="true">+</div>
-
-        <button
-          id="mapRecenterBtn"
-          type="button"
-          class="map-floating-ctrl map-floating-btn-dark bottom-2.5 left-2.5 px-2.5 py-1.5 text-[11px] font-bold shadow-lg active:scale-[0.97] transition"
-          title="回到目前鎖定目的地"
-        >
-          🎯 回目的地
-        </button>
-      </div>
-
-      <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] text-slate-400 overflow-x-auto no-scrollbar" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <div class="flex items-center gap-2.5 shrink-0">
-          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>充足</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>緊張</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-400"></span>已滿</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>咪錶</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>商場/港鐵</span>
-        </div>
-        <span id="mapLegendModeHint" class="shrink-0 text-slate-500">點標記直開高德/Google路線</span>
-      </div>
-    </section>
-
-    <!-- D. 精簡統計列 + 按需展開列表／策略分析按鈕列 -->
-    <div class="space-y-2">
-      <div class="flex items-center justify-between px-1 text-[11px] text-slate-400 gap-2">
-        <span id="resultSummaryText" class="truncate skin-num">正在載入附近停車場...</span>
-        <span id="activeFilterSummary" class="shrink-0 text-slate-400/90 skin-num"></span>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <button
-          id="toggleListBtn"
-          type="button"
-          aria-expanded="false"
-          class="skin-btn-primary flex-1 min-h-[44px] px-4 text-sm font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition"
-        >
-          <span>📋</span>
-          <span id="toggleListBtnLabel">展開停車場列表</span>
-          <span id="toggleListChevron" class="text-xs">▾</span>
-        </button>
-
-        <button
-          id="aiAnalyzeBtn"
-          type="button"
-          class="skin-btn-secondary shrink-0 min-h-[44px] px-3.5 inline-flex items-center gap-1.5 text-xs font-bold transition active:scale-[0.98]"
-        >
-          <svg class="w-3.5 h-3.5" style="color: var(--skin-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z"/><path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>
-          </svg>
-          <span id="aiAnalyzeBtnText">策略分析</span>
-        </button>
-      </div>
+      </section>
     </div>
 
-    <!-- E. API 錯誤提示框 & 互動式 AI 泊車策略與問答面板 -->
-    <div id="apiErrorBox" class="hidden skin-panel border-rose-500/50 p-4 text-sm text-rose-200 space-y-2">
-      <div class="font-bold text-rose-300">無法拉取政府即時空位資料</div>
-      <p id="apiErrorMessage" class="text-xs text-rose-200/90"></p>
-      <button id="retryApiBtn" type="button" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
-        立即重試連線
-      </button>
-    </div>
-
-    <section id="aiAdvisorPanel" class="hidden skin-panel p-3.5 space-y-2.5 text-xs">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-extrabold text-white tracking-wide">AI ADVISOR // 泊車策略與問答</span>
-          <span id="aiDifficultyBadge" class="skin-chip px-2 py-0.5 text-[11px] font-bold"></span>
+    <!-- ===================================================================
+         TAB 4: ⚠️ 通報（運輸署即時交通意外／封路 XML + 車主一鍵抄牌／道路報料插釘）
+         =================================================================== -->
+    <div id="tabPanelAlerts" data-tab-panel="alerts" class="hidden space-y-2.5">
+      <section class="skin-panel p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-white">即時通報</h2>
+            <p class="text-[11px] text-slate-400">直連運輸署特別交通消息 + 車主抄牌／路況報料（自動標示地圖）</p>
+          </div>
+          <button id="refreshAlertsBtn" type="button" class="skin-btn-secondary px-2.5 py-1.5 text-xs font-bold shrink-0">↻ 更新</button>
         </div>
-        <button id="closeAiPanelBtn" type="button" class="text-slate-400 hover:text-white px-1.5 py-0.5 shrink-0">收起 ▲</button>
-      </div>
 
-      <!-- 一鍵車主情境問答快捷鍵 -->
-      <div id="aiQuickPrompts" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-
-      <!-- 策略回覆內容 -->
-      <div id="aiSummaryText" class="skin-subbox p-3 text-slate-100 leading-relaxed whitespace-pre-line"></div>
-
-      <!-- 自然語言問答輸入欄 -->
-      <form id="aiAskForm" class="flex gap-1.5">
-        <input
-          id="aiQuestionInput"
-          type="text"
-          maxlength="80"
-          placeholder="問泊車顧問（如：揸七人車泊3個鐘邊度最抵又好泊？）"
-          class="skin-input flex-1 min-h-[38px] px-3 text-slate-100 placeholder-slate-500 text-xs"
-        />
-        <button
-          id="aiAskSubmitBtn"
-          type="submit"
-          class="skin-btn-primary shrink-0 px-3.5 min-h-[38px] font-extrabold text-xs active:scale-[0.98] transition"
-        >
-          發問
-        </button>
-      </form>
-
-      <!-- 選配香港直連 OpenRouter / DeepSeek Key 設定抽屜 -->
-      <form id="aiKeyCfgForm" class="hidden skin-subbox p-2.5 space-y-2 text-[11px]">
-        <div class="flex items-center justify-between font-bold text-sky-300">
-          <span>香港直連 LLM 金鑰設定（選配・僅存本機）</span>
-          <span class="text-slate-400 font-normal">避開 Google AI Studio 地區限制</span>
+        <!-- 泊車仔同款雙色報料按鈕（升級支援插釘地圖＋一鍵 WhatsApp 轉發車友） -->
+        <div class="flex items-center gap-2">
+          <button
+            id="openTicketReportBtn"
+            type="button"
+            class="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-md active:scale-[0.97] transition"
+          >
+            🚨 抄牌報料
+          </button>
+          <button
+            id="openRoadReportBtn"
+            type="button"
+            class="px-4 py-2 rounded-full bg-teal-700 hover:bg-teal-600 text-white text-xs font-extrabold shadow-md active:scale-[0.97] transition"
+          >
+            🚧 道路報料
+          </button>
         </div>
-        <div class="flex gap-1.5">
-          <select id="aiProviderSelect" class="skin-input min-h-[34px] px-2 text-slate-100 text-xs">
-            <option value="openrouter">OpenRouter (香港免VPN)</option>
-            <option value="deepseek">DeepSeek 官方 API</option>
-          </select>
+
+        <!-- 內嵌一鍵報料表單 -->
+        <form id="driverReportForm" class="hidden skin-subbox p-3 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span id="driverReportHeading" class="font-extrabold text-rose-300">🚨 新增抄牌報料（將於地圖插釘提醒）</span>
+            <button id="cancelReportBtn" type="button" class="text-slate-400 hover:text-white">取消 ✕</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="reportTypeSelect" class="skin-input min-h-[38px] px-2.5 text-slate-100 text-xs font-bold">
+              <option value="ticket">🚨 抄牌活動（咖啡仔／交通警）</option>
+              <option value="accident">💥 交通意外／壞車</option>
+              <option value="closure">🚧 封路／嚴重塞車</option>
+              <option value="queue">🅿️ 停車場入口排長龍</option>
+            </select>
+            <input
+              id="reportStreetInput"
+              type="text"
+              maxlength="40"
+              placeholder="街道或位置名稱"
+              class="skin-input min-h-[38px] px-2.5 text-slate-100 text-xs"
+            />
+          </div>
           <input
-            id="aiModelInput"
+            id="reportNoteInput"
             type="text"
-            placeholder="deepseek/deepseek-chat"
-            class="skin-input flex-1 min-h-[34px] px-2.5 text-slate-100 text-xs font-mono"
+            maxlength="80"
+            placeholder="補充情況（選填，如：雙黃線抄緊牌／商場入閘排15分鐘）"
+            class="skin-input w-full min-h-[38px] px-2.5 text-slate-100 text-xs"
           />
-        </div>
-        <input
-          id="aiApiKeyInput"
-          type="password"
-          autocomplete="off"
-          placeholder="貼上 OpenRouter (sk-or-...) 或 DeepSeek API Key（留空則用內置引擎）"
-          class="skin-input w-full min-h-[34px] px-2.5 text-slate-100 text-xs font-mono"
-        />
-        <div class="flex items-center justify-end gap-1.5">
-          <button id="clearAiKeyBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-slate-400 hover:text-rose-300">清除</button>
-          <button type="submit" class="skin-btn-primary px-3 py-1 font-bold">儲存並重新分析</button>
-        </div>
-      </form>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-slate-400">座標預設跟隨目前目的地／GPS 定位</span>
+            <button type="submit" class="skin-btn-primary px-4 py-2 font-extrabold text-xs">發佈並插釘地圖</button>
+          </div>
+        </form>
 
-      <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1" style="border-top: 1px var(--skin-divider-style) var(--skin-panel-border)">
-        <span id="aiProviderText" class="truncate"></span>
-        <div class="shrink-0 flex items-center gap-2.5">
-          <button id="toggleAiKeyCfgBtn" type="button" class="hover:text-slate-300 underline">AI 金鑰設定</button>
-          <button id="refreshAiBtn" type="button" class="font-semibold hover:underline" style="color: var(--skin-accent)">重新分析</button>
-        </div>
-      </div>
-    </section>
+        <!-- 分類過濾膠囊（全部 / 抄牌 / 交通意外 / 封路 / 車場排隊） -->
+        <div id="alertCategoryTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      </section>
 
-    <!-- F. 按需展開之車場卡片詳細列表（預設收起，點擊「展開停車場列表」或地圖氣泡「詳情 ↓」時打開） -->
-    <section id="carparkListSection" class="hidden space-y-2.5 pb-6">
-      <div class="flex items-center justify-between px-1 text-xs text-slate-400">
-        <span id="listSectionHeading" class="font-bold text-slate-200">附近停車場詳細列表</span>
-        <button id="closeListBtn" type="button" class="skin-btn-secondary px-2.5 py-1 text-[11px] font-bold">收起列表 ▲</button>
-      </div>
-      <div id="carparkList" class="space-y-3.5"></div>
-    </section>
+      <div id="alertsFeedList" class="space-y-2.5"></div>
+    </div>
+
+    <!-- ===================================================================
+         TAB 5: ⚙️ 設定（5 款深淺主題切換 + 座駕車高/車種過濾 + 數據源概覽）
+         =================================================================== -->
+    <div id="tabPanelSettings" data-tab-panel="settings" class="hidden space-y-3">
+      <!-- 5 款主題切換（4 款車機暗黑 + 清爽白晝 Daylight Clean） -->
+      <section id="skinPickerDrawer" class="skin-panel p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-sm font-extrabold text-white tracking-wide">🎨 畫面主題切換（5 款深淺風格）</div>
+            <div class="text-[11px] text-slate-400">即時套用並記憶於本機，新增「清爽白晝」日間高對比主題</div>
+          </div>
+          <button
+            id="skinQuickCycleBtn"
+            type="button"
+            class="skin-btn-primary px-2.5 py-1.5 text-[11px] font-extrabold active:scale-[0.97] transition shrink-0"
+          >
+            下一款 ↻
+          </button>
+        </div>
+        <div id="skinGridContainer" class="grid grid-cols-2 gap-2"></div>
+      </section>
+
+      <!-- 座駕車型與限高安全警示設定 -->
+      <section class="skin-panel p-3.5 space-y-2.5">
+        <div>
+          <div class="text-sm font-extrabold text-white">🚙 我嘅座駕車型設定</div>
+          <div class="text-[11px] text-slate-400">揀「七人車 / SUV」後，所有限高 &lt; 1.9m 矮場會自動標示紅字防刮頂警告</div>
+        </div>
+        <div id="vehicleProfileTabs" class="grid grid-cols-2 gap-2"></div>
+      </section>
+
+      <!-- 全港開放數據覆蓋概覽 -->
+      <section class="skin-panel p-3.5 space-y-2 text-xs">
+        <div class="text-sm font-extrabold text-white">📡 全港 $0 免月費數據引擎狀態</div>
+        <ul class="space-y-1 text-slate-300 text-[11px] leading-relaxed">
+          <li>• 停車場庫：資料一線通即時空位 + 239 精選商場/酒店/醫院 + 716 地政總署登記場</li>
+          <li>• 路邊咪錶：全港 18,000+ 運輸署新式毫米波雷達咪錶（自動識別免入錶免費時段）</li>
+          <li>• 電動車與骨位：環保署 1,002 個公眾充電場地 + 85 個政府實時電單車骨位車場</li>
+          <li>• 司機配套：全港 1,557 個公廁（自動標示門口 80m 內有冇合法咪錶防抄牌）+ 運輸署即時特別交通消息</li>
+        </ul>
+      </section>
+    </div>
 
   </main>
+
+  <!-- 底部固定 5 分頁導航列（首頁 / 地圖 / AI助手 / 通報 / 設定） -->
+  <nav id="bottomTabNav" class="app-bottom-nav" aria-label="主功能分頁導航">
+    <div class="max-w-lg mx-auto px-2 grid grid-cols-5 gap-1">
+      <button type="button" data-switch-tab="home" class="app-tab-btn">
+        <span class="text-base leading-none">🏠</span>
+        <span>首頁</span>
+      </button>
+      <button type="button" data-switch-tab="map" class="app-tab-btn is-active" aria-current="page">
+        <span class="text-base leading-none">🗺️</span>
+        <span>地圖</span>
+      </button>
+      <button type="button" data-switch-tab="ai" class="app-tab-btn">
+        <span class="text-base leading-none">🎙️</span>
+        <span>AI助手</span>
+      </button>
+      <button type="button" data-switch-tab="alerts" class="app-tab-btn">
+        <span class="text-base leading-none">⚠️</span>
+        <span>通報</span>
+        <span id="alertsNavBadge" class="hidden app-tab-badge skin-num">0</span>
+      </button>
+      <button type="button" data-switch-tab="settings" class="app-tab-btn">
+        <span class="text-base leading-none">⚙️</span>
+        <span>設定</span>
+      </button>
+    </div>
+  </nav>
 
   <script type="module" src="./js/app.js"></script>
 </body>

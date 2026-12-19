@@ -52,6 +52,18 @@ export const SKINS_REGISTRY = [
     previewBg: '#141518',
     previewBorder: '#f4f4f0',
     previewAccent: '#ff3b00'
+  },
+  {
+    id: 'daylight',
+    name: 'Daylight Clean',
+    subtitle: '清爽白晝高對比',
+    codeTag: 'LIGHT // 05',
+    isLight: true,
+    themeColor: '#f1f5f9',
+    gaugeStyle: 'smooth',
+    previewBg: 'linear-gradient(135deg, #ffffff, #e2e8f0)',
+    previewBorder: '#0284c7',
+    previewAccent: '#0284c7'
   }
 ];
 

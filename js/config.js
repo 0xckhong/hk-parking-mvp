@@ -5,7 +5,10 @@ export const TD_BASIC_INFO_URL =
   'https://resource.data.one.gov.hk/td/carpark/basic_info_all.json';
 
 export const DATA_GOV_VACANCY_URL =
-  'https://api.data.gov.hk/v1/carpark-info-vacancy?data=vacancy&vehicleTypes=privateCar&lang=zh_TW';
+  'https://api.data.gov.hk/v1/carpark-info-vacancy?data=vacancy&lang=zh_TW';
+
+export const TD_SPECIAL_TRAFFIC_XML_URL =
+  'https://resource.data.one.gov.hk/td/tc/specialtrafficnews.xml';
 
 export const NOMINATIM_SEARCH_URL =
   'https://nominatim.openstreetmap.org/search';
@@ -47,6 +50,24 @@ export const VENUE_TYPE_OPTIONS = [
   { id: 'all', label: '全部車位' },
   { id: 'carpark', label: '停車場' },
   { id: 'meter', label: '路邊咪錶' }
+];
+
+export const MAP_CATEGORY_PILLS = [
+  { id: 'all', label: '全部', icon: '🅿️' },
+  { id: 'carpark', label: '停車場', icon: '🏢' },
+  { id: 'meter', label: '錶位', icon: '📍' },
+  { id: 'perk', label: '優惠', icon: '🏷️' },
+  { id: 'ev', label: '充電', icon: '⚡' },
+  { id: 'night', label: '泊街/夜泊', icon: '🌙' },
+  { id: 'motorcycle', label: '骨位', icon: '🏍️' },
+  { id: 'toilet', label: '廁所', icon: '🚻' }
+];
+
+export const VEHICLE_PROFILE_OPTIONS = [
+  { id: 'car', label: '私家車 (標準)', minHeightM: 0 },
+  { id: 'suv', label: '七人車 / SUV (≥1.9m)', minHeightM: 1.9 },
+  { id: 'ev', label: '電動車 EV', minHeightM: 0 },
+  { id: 'motorcycle', label: '電單車 (骨位)', minHeightM: 0 }
 ];
 
 export const DEFAULT_FAVORITES = [

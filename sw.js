@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v50';
+const CACHE_NAME = 'hk-parking-shell-v51';
 const APP_SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const APP_SHELL = [
   './js/hotelData.js',
   './js/hkExtraCarparksData.js',
   './js/igeocomCarparksData.js',
+  './js/driverPoisData.js',
   './js/difficultyData.js',
   './js/storage.js',
   './js/walking.js',
@@ -23,6 +24,8 @@ const APP_SHELL = [
   './js/predictions.js',
   './js/liveFeeLookup.js',
   './js/aiAdvisor.js',
+  './js/alerts.js',
+  './js/voiceAi.js',
   './js/meters.js',
   './js/osmCarparks.js',
   './js/mapView.js',

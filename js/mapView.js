@@ -31,6 +31,7 @@ const MAP_LABEL_MODE_STORAGE_KEY = 'hk_parking_map_label_mode_v1';
 let mapInstance = null;
 let baseLayerGroup = null;
 let markersLayerGroup = null;
+let alertsLayerGroup = null;
 let destMarker = null;
 let radiusCircle = null;
 let tapPreviewPopup = null;
@@ -42,11 +43,13 @@ let currentMapState = {
   isTall: loadBoolPref(MAP_TALL_STORAGE_KEY, false),
   mapStyle: loadStylePref(), // 'hk_official' | 'dark'
   labelMode: loadLabelModePref(), // 'vacancy' | 'rate'
+  activeCategory: 'all',
   tapPickMode: false,
   destination: null,
   radiusKm: 1,
   allItems: [],
   allItemsById: new Map(),
+  activeAlerts: [],
   sortBy: 'smart',
   customDifficultyMap: {},
   feeEvalContext: null,
@@ -267,13 +270,27 @@ function getParkFeeEval(park) {
 }
 
 function getVacancyToneKey(park, isTopPick) {
+  if (park.isToiletPoi) {
+    return typeof park.nearestMeterM === 'number' && park.nearestMeterM >= 0 && park.nearestMeterM <= 80
+      ? 'green'
+      : 'toilet';
+  }
+  if (currentMapState.activeCategory === 'motorcycle' && park.motorcycleInfo) {
+    const mTone = park.motorcycleInfo.vacancyEval?.tone;
+    if (mTone === 'red' || mTone === 'closed') return 'red';
+    if (mTone === 'yellow' || mTone === 'amber') return 'amber';
+    if (mTone === 'green' || mTone === 'teal') return 'green';
+    return 'moto';
+  }
   if (isTopPick) return 'top';
+  if (park.isEpdEvSite) return 'ev';
   if (park.isLandsdRegistry) return 'gray';
   const tone = park.vacancyEval?.tone;
   if (tone === 'red' || tone === 'closed') return 'red';
   if (tone === 'yellow' || tone === 'amber') return 'amber';
   if (park.isStreetMeter && (tone === 'green' || tone === 'teal')) return 'meter';
   if (tone === 'green' || tone === 'teal') return 'green';
+  if (currentMapState.activeCategory === 'ev' && park.hasEvCharging) return 'ev';
   return 'blue';
 }
 
@@ -287,16 +304,43 @@ function formatCompactParkName(name = '') {
 }
 
 function buildVacancyPill(park, isTopPick) {
+  if (park.isToiletPoi) {
+    if (typeof park.nearestMeterM === 'number' && park.nearestMeterM >= 0 && park.nearestMeterM <= 80) {
+      return { text: `${park.nearestMeterM}m有錶`, pillTone: 'green' };
+    }
+    return { text: '公廁', pillTone: 'toilet' };
+  }
+
+  if (currentMapState.activeCategory === 'motorcycle' && park.motorcycleInfo) {
+    const mv = park.motorcycleInfo.vacancyEval;
+    const mRaw = mv?.rawVacancy;
+    if (typeof mRaw === 'number' && mRaw >= 0 && mv?.vacancyType === 'A') {
+      return mRaw === 0
+        ? { text: '骨位滿', pillTone: 'red' }
+        : { text: `${mRaw}骨位`, pillTone: mRaw <= 3 ? 'amber' : 'green' };
+    }
+    return { text: '設骨位', pillTone: 'moto' };
+  }
+
   const { vacancyEval } = park;
   const toneKey = getVacancyToneKey(park, isTopPick);
   const raw = vacancyEval?.rawVacancy;
 
   if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
     if (raw === 0) return { text: '已滿', pillTone: 'red' };
+    const suffix =
+      currentMapState.activeCategory === 'ev' && park.hasEvCharging
+        ? '位⚡'
+        : park.isStreetMeter
+          ? '錶'
+          : '位';
     return {
-      text: park.isStreetMeter ? `${raw}錶` : `${raw}位`,
+      text: `${raw}${suffix}`,
       pillTone: toneKey
     };
+  }
+  if (park.isEpdEvSite && park.evChargerInfo?.total) {
+    return { text: `⚡${park.evChargerInfo.total}充`, pillTone: 'ev' };
   }
   if (vacancyEval?.tone === 'red' || vacancyEval?.tone === 'closed') {
     return {
@@ -308,15 +352,30 @@ function buildVacancyPill(park, isTopPick) {
     return { text: '代客', pillTone: 'blue' };
   }
   if (park.isLandsdRegistry) {
-    return { text: '登記', pillTone: 'gray' };
+    return {
+      text: currentMapState.activeCategory === 'ev' && park.evChargerInfo?.total
+        ? `⚡${park.evChargerInfo.total}充`
+        : '登記',
+      pillTone: currentMapState.activeCategory === 'ev' ? 'ev' : 'gray'
+    };
   }
   if (vacancyEval?.mainValue === '有位') {
     return { text: '有位', pillTone: isTopPick ? 'top' : 'green' };
+  }
+  if (currentMapState.activeCategory === 'ev' && park.evChargerInfo?.total) {
+    return { text: `⚡${park.evChargerInfo.total}充`, pillTone: 'ev' };
   }
   return { text: '開放', pillTone: isTopPick ? 'top' : 'blue' };
 }
 
 function buildRatePill(park) {
+  if (park.isToiletPoi) {
+    return { text: '免費公廁', pillTone: 'free' };
+  }
+  if (currentMapState.activeCategory === 'motorcycle' && park.motorcycleInfo?.hourlyRateText) {
+    const m = park.motorcycleInfo.hourlyRateText.match(/\$\s*(\d+)/);
+    if (m) return { text: `$${m[1]}骨`, pillTone: 'moto' };
+  }
   const feeEval = getParkFeeEval(park);
   if (feeEval?.hasKnownFee && feeEval.shortPriceText) {
     return {
@@ -459,14 +518,22 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
     : 'target="_blank" rel="noopener noreferrer"';
   const gmapsUrl = buildGoogleMapsUrl(park.latitude, park.longitude);
 
-  const vacDisplay =
-    typeof vacancyEval?.rawVacancy === 'number' &&
-    vacancyEval.rawVacancy >= 0 &&
-    vacancyEval.vacancyType === 'A'
-      ? park.totalSpaces
-        ? `${vacancyEval.rawVacancy}/${park.totalSpaces} 位`
-        : `${vacancyEval.rawVacancy} 位`
-      : vacancyEval?.mainValue || '開放';
+  const activeVacEval =
+    currentMapState.activeCategory === 'motorcycle' && park.motorcycleInfo?.vacancyEval
+      ? park.motorcycleInfo.vacancyEval
+      : vacancyEval;
+
+  const vacDisplay = park.isToiletPoi
+    ? park.vacancyEval?.label || '公眾洗手間'
+    : typeof activeVacEval?.rawVacancy === 'number' &&
+        activeVacEval.rawVacancy >= 0 &&
+        activeVacEval.vacancyType === 'A'
+      ? currentMapState.activeCategory === 'motorcycle'
+        ? `${activeVacEval.rawVacancy} 骨位`
+        : park.totalSpaces
+          ? `${activeVacEval.rawVacancy}/${park.totalSpaces} 位`
+          : `${activeVacEval.rawVacancy} 位`
+      : activeVacEval?.mainValue || '開放';
 
   const distKm = Number.isFinite(park.distKm)
     ? park.distKm
@@ -481,35 +548,66 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
   const walkText = formatDistanceText(park.walkDistKm ?? distKm);
   const walkMin = park.walkMinutes ?? Math.max(1, Math.round((distKm * 1.32) / 0.075));
 
-  const diffInfo = !park.isStreetMeter
+  const diffInfo = !park.isStreetMeter && !park.isToiletPoi
     ? evaluateCarparkDifficulty(park, customDifficultyMap)
     : null;
 
+  const evSummary = park.evChargerInfo
+    ? [
+        park.evChargerInfo.fast > 0 ? `快充${park.evChargerInfo.fast}` : null,
+        park.evChargerInfo.med > 0 ? `中速${park.evChargerInfo.med}` : null,
+        park.evChargerInfo.std > 0 ? `標準${park.evChargerInfo.std}` : null
+      ]
+        .filter(Boolean)
+        .join('/')
+    : park.extraDetails?.evSpaces > 0
+      ? `EV位${park.extraDetails.evSpaces}`
+      : null;
+
+  const mcChip =
+    park.motorcycleInfo?.hasMotorcycle && currentMapState.activeCategory !== 'motorcycle'
+      ? typeof park.motorcycleInfo.vacancyEval?.rawVacancy === 'number' &&
+        park.motorcycleInfo.vacancyEval.rawVacancy >= 0
+        ? `骨位 ${park.motorcycleInfo.vacancyEval.rawVacancy}個`
+        : '設電單車骨位'
+      : null;
+
   const metaChips = [
-    `距離目的地 ~${walkText} (${walkMin}分鐘步程)`,
-    park.isStreetMeter
-      ? '路邊咪錶'
-      : park.isValetOnly
-        ? '酒店純代客泊車'
-        : park.isHotelCarpark
-          ? '酒店自駕車場'
-          : null,
-    !park.isStreetMeter && park.heightLimit
+    `距離目的地 ~${walkText} (${walkMin}分鐘)`,
+    park.isToiletPoi
+      ? '公眾洗手間'
+      : park.isStreetMeter
+        ? '路邊咪錶'
+        : park.isValetOnly
+          ? '酒店純代客泊車'
+          : park.isHotelCarpark
+            ? '酒店自駕車場'
+            : null,
+    !park.isStreetMeter && !park.isToiletPoi && park.heightLimit
       ? `限高 ${park.heightLimit}m`
-      : !park.isStreetMeter && park.isOpenAirHeight
+      : !park.isStreetMeter && !park.isToiletPoi && park.isOpenAirHeight
         ? '露天無限高'
         : null,
+    evSummary ? `⚡${evSummary}` : null,
+    mcChip ? `🏍️${mcChip}` : null,
     diffInfo ? diffInfo.shortLabel || diffInfo.badgeText : null
   ].filter(Boolean);
 
   const feeEval = getParkFeeEval(park);
-  const feeSummary = park.hourlyRateText
-    ? park.hourlyRateText.slice(0, 56) + (park.hourlyRateText.length > 56 ? '…' : '')
-    : feeEval?.hasKnownFee
-      ? feeEval.badgeText
-      : park.isStreetMeter
-        ? '$4 / 15分鐘（折合 $16/hr）'
-        : '';
+  const feeSummary =
+    currentMapState.activeCategory === 'motorcycle' && park.motorcycleInfo?.hourlyRateText
+      ? `電單車：${park.motorcycleInfo.hourlyRateText}`
+      : park.hourlyRateText
+        ? park.hourlyRateText.slice(0, 56) + (park.hourlyRateText.length > 56 ? '…' : '')
+        : feeEval?.hasKnownFee
+          ? feeEval.badgeText
+          : park.isStreetMeter
+            ? '$4 / 15分鐘（折合 $16/hr）'
+            : '';
+  const perkSummary =
+    !park.isToiletPoi && park.privilegeText
+      ? park.privilegeText.slice(0, 62) + (park.privilegeText.length > 62 ? '…' : '')
+      : '';
 
   const topCrownText =
     isTopPick && park.isCheapestPick
@@ -534,7 +632,12 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
       <div class="hk-map-popup__meta">${escapeHtml(metaChips.join(' · '))}</div>
       ${
         feeSummary
-          ? `<div class="hk-map-popup__fee">💰 ${escapeHtml(feeSummary)}</div>`
+          ? `<div class="hk-map-popup__fee">${park.isToiletPoi ? '🅿️' : '💰'} ${escapeHtml(feeSummary)}</div>`
+          : ''
+      }
+      ${
+        perkSummary
+          ? `<div class="hk-map-popup__meta" style="color: #7dd3fc">🏷️ ${escapeHtml(perkSummary)}</div>`
           : ''
       }
       <div class="hk-map-popup__actions">
@@ -670,7 +773,17 @@ function renderViewportClustersAndMarkers() {
 
     const isTopPick = Boolean(park._isTopPick);
     const toneKey = getVacancyToneKey(park, isTopPick);
-    const circleSymbol = isTopPick ? '★' : park.isStreetMeter ? '錶' : 'P';
+    const circleSymbol = park.isToiletPoi
+      ? '🚻'
+      : currentMapState.activeCategory === 'motorcycle'
+        ? '骨'
+        : isTopPick
+          ? '★'
+          : park.isStreetMeter
+            ? '錶'
+            : park.isEpdEvSite
+              ? '⚡'
+              : 'P';
 
     let icon;
     if (zoom <= 15) {
@@ -791,6 +904,7 @@ function ensureMapInstance() {
   L.control.zoom({ position: 'bottomright' }).addTo(mapInstance);
   applyTileLayers(currentMapState.mapStyle);
   markersLayerGroup = L.layerGroup().addTo(mapInstance);
+  alertsLayerGroup = L.layerGroup().addTo(mapInstance);
 
   mapInstance.on('zoomend', () => {
     currentMapState.pendingViewportRefresh = false;
@@ -1020,6 +1134,7 @@ export function updateParkingMapMarkers({
   radiusKm,
   rankedItems = [],
   allItems = null,
+  activeCategory = 'all',
   sortBy = 'smart',
   customDifficultyMap = {},
   feeEvalContext = null,
@@ -1029,6 +1144,7 @@ export function updateParkingMapMarkers({
   const prevRadius = currentMapState.radiusKm;
   currentMapState.destination = destination;
   currentMapState.radiusKm = radiusKm;
+  currentMapState.activeCategory = activeCategory || 'all';
   currentMapState.sortBy = sortBy;
   currentMapState.customDifficultyMap = customDifficultyMap;
   currentMapState.feeEvalContext = feeEvalContext;
@@ -1145,7 +1261,70 @@ export function updateParkingMapMarkers({
 
 export function invalidateParkingMapSize() {
   if (!mapInstance) return;
-  setTimeout(() => mapInstance.invalidateSize(), 60);
+  setTimeout(() => {
+    mapInstance.invalidateSize();
+    renderViewportClustersAndMarkers();
+  }, 60);
+}
+
+export function setParkingMapTileStyle(styleId) {
+  if (styleId !== 'hk_official' && styleId !== 'dark') return;
+  currentMapState.mapStyle = styleId;
+  try {
+    localStorage.setItem(MAP_STYLE_STORAGE_KEY, styleId);
+  } catch {
+    // Ignore
+  }
+  applyTileLayers(styleId);
+  syncToolbarButtonsUi();
+}
+
+export function panMapToCoords(lat, lon, zoom = 16) {
+  const map = ensureMapInstance();
+  if (!map || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  setTimeout(() => {
+    map.invalidateSize();
+    map.setView([lat, lon], zoom, { animate: true });
+  }, 70);
+}
+
+export function updateMapAlertMarkers(alerts = []) {
+  currentMapState.activeAlerts = Array.isArray(alerts) ? alerts : [];
+  if (!mapInstance || !alertsLayerGroup || typeof window.L === 'undefined') return;
+  const L = window.L;
+  alertsLayerGroup.clearLayers();
+
+  for (const a of currentMapState.activeAlerts) {
+    if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
+    const isTicket = a.type === 'ticket';
+    const pinClass = isTicket ? 'hk-alert-pin--ticket' : 'hk-alert-pin--road';
+    const label = isTicket ? '🚨 抄牌' : a.type === 'accident' ? '💥 意外' : '🚧 路況';
+    const icon = L.divIcon({
+      className: 'hk-cluster-icon-wrap',
+      html: `<div class="hk-alert-pin ${pinClass}">${label}</div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+      popupAnchor: [0, -16]
+    });
+
+    const marker = L.marker([a.lat, a.lon], {
+      icon,
+      zIndexOffset: 1100
+    });
+    const gmapsUrl = buildGoogleMapsUrl(a.lat, a.lon);
+    marker.bindPopup(
+      `<div class="hk-map-popup">
+         <div class="hk-map-popup__head">
+           <span class="hk-map-popup__title">${escapeHtml(a.badge)} · ${escapeHtml(a.streetLabel)}</span>
+         </div>
+         <div class="hk-map-popup__meta">${escapeHtml(a.body || a.title)}</div>
+         <div class="hk-map-popup__fee">🕒 ${escapeHtml(a.timeText)}</div>
+         <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" class="hk-map-popup__btn hk-map-popup__btn--sec hk-map-popup__btn--full">Google 地圖查看位置</a>
+       </div>`,
+      { maxWidth: 270, minWidth: 210, className: 'hk-leaflet-popup' }
+    );
+    marker.addTo(alertsLayerGroup);
+  }
 }
 
 export function focusParkOnMap(parkId) {
