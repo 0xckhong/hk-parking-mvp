@@ -2,6 +2,7 @@ import {
   DATA_GOV_INFO_URL,
   TD_BASIC_INFO_URL,
   DATA_GOV_VACANCY_URL,
+  GITHUB_STATS_BASE_URL,
   NOMINATIM_SEARCH_URL,
   HK_GEODATA_SEARCH_URL,
   HK_ALS_SEARCH_URL
@@ -338,6 +339,9 @@ function parseTdRemarkExtras(remarkTc = '') {
 
 const ELEMENTS_OFFICIAL_PARKING_URL =
   'https://www.elementshk.com/eng/elements/location/parking';
+const FESTIVAL_WALK_OFFICIAL_PARKING_URL =
+  'https://backend.festivalwalk.com.hk/api/parking/space';
+const OFFICIAL_SNAPSHOT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 function parseElementsCountToken(rawText = '') {
   const clean = String(rawText || '').replace(/<[^>]+>/g, '').trim();
@@ -351,6 +355,83 @@ function parseElementsCountToken(rawText = '') {
   if (!Number.isFinite(num) || num < 0) return null;
   const isPlus = Boolean(m[2]);
   return { rawVacancy: num, mainValue: isPlus ? `${num}+` : String(num), isPlus };
+}
+
+function normalizeOfficialTimestamp(rawTs = '') {
+  const txt = String(rawTs || '').trim();
+  const isoMatch = txt.match(/^\+?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/);
+  if (isoMatch) return `${isoMatch[1]} ${isoMatch[2]}`;
+  const nowHkt = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  return nowHkt.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function isOfficialSnapshotFresh(updatedAtIso = '') {
+  if (!updatedAtIso) return false;
+  const ts = Date.parse(String(updatedAtIso).replace(/^\+/, ''));
+  if (!Number.isFinite(ts)) return false;
+  return Date.now() - ts <= OFFICIAL_SNAPSHOT_MAX_AGE_MS;
+}
+
+/**
+ * 直接讀取又一城官網公開 JSON API（官方已開放 Access-Control-Allow-Origin: *）
+ * 即時取得車位空位（如 100+ / 實數）及快充／Tesla／中速充電樁空位數
+ */
+async function fetchFestivalWalkLiveVacancy() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const bucket = Math.floor(Date.now() / 30000);
+    const res = await fetch(`${FESTIVAL_WALK_OFFICIAL_PARKING_URL}?_t=${bucket}`, {
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const data = json?.data;
+    if (!data || typeof data !== 'object') return null;
+    const parsed = parseElementsCountToken(data.lot);
+    if (!parsed) return null;
+    const toOptInt = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+    };
+    return {
+      ...parsed,
+      evFast: toOptInt(data['ev-fast']),
+      tesla: toOptInt(data.tesla),
+      evMed: toOptInt(data.ev),
+      lastUpdate: normalizeOfficialTimestamp(data.last_updated),
+      isSnapshot: false
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * 讀取 GitHub `parking-stats` 分支每 30 分鐘更新之官方非 CORS 快照（科學園 P4、西九文化區 M+ 修復、及圓方/又一城後備）
+ */
+async function fetchOfficialLiveSnapshot() {
+  if (!GITHUB_STATS_BASE_URL) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const bucket = Math.floor(Date.now() / 60000);
+    const res = await fetch(
+      `${GITHUB_STATS_BASE_URL.replace(/\/+$/, '')}/live_official_snapshot.json?t=${bucket}`,
+      { signal: controller.signal }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data.entries !== 'object') return null;
+    if (!isOfficialSnapshotFresh(data.updatedAt)) return null;
+    return data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -388,10 +469,12 @@ async function fetchElementsLiveSplitVacancy() {
 }
 
 /**
- * 拉取並以 park_Id 合併政府「車場基本資料」、「私家車即時空位」及香港熱門商場收費優惠庫
+ * 拉取並以 park_Id 合併政府「車場基本資料」、「私家車即時空位」、官方商場直連 API（圓方／又一城／科學園 P4／西九文化區）及香港熱門商場收費優惠庫
  */
 export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
   const elementsSplitPromise = fetchElementsLiveSplitVacancy();
+  const festivalWalkPromise = fetchFestivalWalkLiveVacancy();
+  const officialSnapshotPromise = fetchOfficialLiveSnapshot();
   const infoPromise =
     !cachedInfoList || forceRefreshInfo
       ? fetchJsonWithTimeout(DATA_GOV_INFO_URL).catch((err) => {
@@ -418,12 +501,15 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
           .catch(() => cachedTdRemarkMap || new Map())
       : Promise.resolve(cachedTdRemarkMap);
 
-  const [infoData, vacancyData, tdRemarkMap, elementsLive] = await Promise.all([
-    infoPromise,
-    vacancyPromise,
-    tdBasicPromise,
-    elementsSplitPromise
-  ]);
+  const [infoData, vacancyData, tdRemarkMap, elementsLive, festivalWalkLive, officialSnapshot] =
+    await Promise.all([
+      infoPromise,
+      vacancyPromise,
+      tdBasicPromise,
+      elementsSplitPromise,
+      festivalWalkPromise,
+      officialSnapshotPromise
+    ]);
 
   const infoResults = Array.isArray(infoData?.results) ? infoData.results : [];
   const vacancyResults = Array.isArray(vacancyData?.results) ? vacancyData.results : [];
@@ -567,6 +653,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     if (targetIdx !== -1) {
       const baseGov = merged[targetIdx];
       const expandedRecords = splitItems.map((sub) => {
+        const splitParkId = `${baseGov.parkId}-${sub.splitIdSuffix || sub.parkId}`;
         const liveElementsLot =
           govTargetName === '圓方停車場' && elementsLive
             ? sub.splitIdSuffix === 'north'
@@ -574,6 +661,10 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
               : sub.splitIdSuffix === 'south'
                 ? elementsLive.south
                 : null
+            : null;
+        const snapElementsLot =
+          !liveElementsLot && govTargetName === '圓方停車場'
+            ? officialSnapshot?.entries?.[splitParkId] || null
             : null;
 
         let resolvedVacancyEval = baseGov.vacancyEval;
@@ -596,11 +687,24 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
             sub.splitIdSuffix === 'north' ? '官方北場實時' : '官方南場實時';
           // 拆開獨立南北場實時數時，不套用南北合共 896 分母以免誤導剩餘比例
           resolvedTotalSpaces = null;
+        } else if (snapElementsLot && Number.isFinite(Number(snapElementsLot.vacancy))) {
+          const snapEval = evaluatePrivateCarVacancy('OPEN', {
+            vacancy_type: 'A',
+            vacancy: Number(snapElementsLot.vacancy),
+            lastupdate: snapElementsLot.lastUpdate
+          });
+          if (snapElementsLot.isPlus && snapElementsLot.mainValue) {
+            snapEval.mainValue = String(snapElementsLot.mainValue);
+          }
+          resolvedVacancyEval = snapEval;
+          resolvedLastUpdate = snapElementsLot.lastUpdate || baseGov.lastUpdate;
+          resolvedSharedNote = snapElementsLot.sourceLabel || '官方分場快照';
+          resolvedTotalSpaces = null;
         }
 
         return {
           ...baseGov,
-          parkId: `${baseGov.parkId}-${sub.splitIdSuffix || sub.parkId}`,
+          parkId: splitParkId,
           predictionParkId: baseGov.parkId,
           sharedVacancyNote: resolvedSharedNote,
           name: sub.name,
@@ -729,6 +833,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       const isHospital = Boolean(mall.isHospitalCarpark);
       merged.push({
         parkId: mall.parkId,
+        predictionParkId: mall.predictionParkId || null,
         name: mall.name,
         aliases: mall.aliases || [],
         mtrStation: mall.mtrStation || null,
@@ -798,6 +903,109 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
                   : 'MALL'
         }
       });
+    }
+  }
+
+  // 套用已驗證之全港官方直連／30分鐘快照數據：
+  // 1) 又一城 (Festival Walk) 官網直連即時車位 + EV 充電樁空位
+  // 2) 香港科學園 P4 (HKSTP Open API) 補齊政府缺漏
+  // 3) 西九文化區官方 API (WKCDA) 自動修復政府錯報 M+ 停車場為「暫停開放 / C」之異常
+  const snapEntries = officialSnapshot?.entries || {};
+  for (const park of merged) {
+    // 1) 又一城 (Festival Walk)
+    if (park.parkId === 'mall-festival-walk') {
+      const fwSnap = snapEntries['official-festival-walk'];
+      const fw =
+        festivalWalkLive ||
+        (fwSnap && Number.isFinite(Number(fwSnap.vacancy))
+          ? {
+              rawVacancy: Number(fwSnap.vacancy),
+              mainValue: String(fwSnap.mainValue || fwSnap.vacancy),
+              isPlus: Boolean(fwSnap.isPlus),
+              evFast: Number.isFinite(Number(fwSnap.evFast)) ? Number(fwSnap.evFast) : null,
+              tesla: Number.isFinite(Number(fwSnap.tesla)) ? Number(fwSnap.tesla) : null,
+              evMed: Number.isFinite(Number(fwSnap.evMed)) ? Number(fwSnap.evMed) : null,
+              lastUpdate: fwSnap.lastUpdate || null,
+              isSnapshot: true
+            }
+          : null);
+      if (fw) {
+        const fwEval = evaluatePrivateCarVacancy('OPEN', {
+          vacancy_type: 'A',
+          vacancy: fw.rawVacancy,
+          lastupdate: fw.lastUpdate
+        });
+        if (fw.isPlus) {
+          fwEval.mainValue = fw.mainValue;
+        }
+        park.openingStatus = 'OPEN';
+        park.isCuratedSupplement = false;
+        park.predictionParkId = 'official-festival-walk';
+        park.lastUpdate = fw.lastUpdate;
+        park.vacancyEval = fwEval;
+        park.sharedVacancyNote = fw.isSnapshot ? '又一城官方快照' : '又一城官方實時';
+        park.hasEvCharging = true;
+        const evBits = [
+          fw.evFast !== null ? `快充 ${fw.evFast}` : null,
+          fw.tesla !== null ? `Tesla ${fw.tesla}` : null,
+          fw.evMed !== null ? `中速 ${fw.evMed}` : null
+        ].filter(Boolean);
+        if (evBits.length > 0) {
+          const evBanner = `官方實時空充電位：${evBits.join(' · ')}`;
+          park.privilegeText = park.privilegeText
+            ? `${evBanner}｜${park.privilegeText}`
+            : evBanner;
+        }
+      }
+      continue;
+    }
+
+    // 圓方南北場已於上方 splitGroups 優先取即時直連，僅失敗時才用官方快照，避免被舊快照覆蓋
+    if (park.parkId === 'tdc8p10-north' || park.parkId === 'tdc8p10-south') {
+      continue;
+    }
+
+    // 2) 科學園 P4 & 3) 西九文化區官方修復／更新
+    const snap = snapEntries[park.parkId];
+    if (!snap || !Number.isFinite(Number(snap.vacancy))) continue;
+    const snapVac = Number(snap.vacancy);
+
+    if (snap.mode === 'override') {
+      const snapEval = evaluatePrivateCarVacancy('OPEN', {
+        vacancy_type: 'A',
+        vacancy: snapVac,
+        lastupdate: snap.lastUpdate
+      });
+      if (snap.isPlus && snap.mainValue) {
+        snapEval.mainValue = String(snap.mainValue);
+      }
+      park.openingStatus = 'OPEN';
+      park.isCuratedSupplement = false;
+      park.lastUpdate = snap.lastUpdate || park.lastUpdate;
+      park.vacancyEval = snapEval;
+      park.sharedVacancyNote = snap.sourceLabel || '官方實時';
+    } else if (snap.mode === 'heal_or_fresher') {
+      const govBrokenOrClosed =
+        park.vacancyEval?.vacancyType === 'C' ||
+        (park.vacancyEval?.rawVacancy ?? -1) < 0;
+      const snapIsFresher =
+        Boolean(snap.lastUpdate) &&
+        (!park.lastUpdate || String(snap.lastUpdate) > String(park.lastUpdate));
+      const shouldHeal = govBrokenOrClosed && snapVac > 0;
+      const shouldRefresh =
+        !govBrokenOrClosed && park.openingStatus !== 'CLOSED' && snapIsFresher && snapVac >= 0;
+
+      if (shouldHeal || shouldRefresh) {
+        const snapEval = evaluatePrivateCarVacancy('OPEN', {
+          vacancy_type: 'A',
+          vacancy: snapVac,
+          lastupdate: snap.lastUpdate
+        });
+        park.openingStatus = 'OPEN';
+        park.lastUpdate = snap.lastUpdate || park.lastUpdate;
+        park.vacancyEval = snapEval;
+        park.sharedVacancyNote = snap.sourceLabel || '西九官方';
+      }
     }
   }
 

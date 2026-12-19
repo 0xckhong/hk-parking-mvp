@@ -37,6 +37,22 @@ TD_METER_OCCUPANCY_CSV_URL = (
 ELEMENTS_OFFICIAL_PARKING_URL = (
     "https://www.elementshk.com/eng/elements/location/parking"
 )
+FESTIVAL_WALK_OFFICIAL_PARKING_URL = (
+    "https://backend.festivalwalk.com.hk/api/parking/space"
+)
+HKSTP_OFFICIAL_VACANCY_URL = (
+    "https://opendata.hkstp.org/carpark/v1/vacancy"
+)
+WKCDA_OFFICIAL_CARPARK_URL = (
+    "https://openapi.westkowloon.hk/datagovhk/carpark"
+)
+WKCDA_TO_GOV_PARK_ID = {
+    "CP001": "tdc17p1",   # 戲曲中心停車場
+    "CP002": "tdc17p2",   # 西九藝術公園(E區)停車場
+    "CP003": "tdc52p1",   # M+ 停車場 (西九文化區F區)
+    "CP004": "tdc117p1",  # 香港故宮文化博物館(B區)停車場
+    "CP005": "tdc17p3",   # 西閘露天 / 項目辦公室(A區)停車場
+}
 HKT_TZ = ZoneInfo("Asia/Hong_Kong")
 RETENTION_DAYS = 60
 # 60 日約等於 9 個星期同日同時段樣本；超過 9 次後採用滾動衰減權重，確保反映最近 60 日車況且檔案永不膨脹
@@ -157,17 +173,40 @@ def fetch_text_with_retry(url: str, retries: int = 3, timeout: int = 25) -> str:
     raise RuntimeError(f"無法拉取 CSV ({url}): {last_err}")
 
 
-def _parse_elements_count_token(raw_text: str) -> int | None:
+def _parse_count_token_detail(raw_text: str) -> tuple[int, str, bool] | None:
     clean = re.sub(r"<[^>]+>", "", str(raw_text or "")).strip()
     if not clean:
         return None
     if re.search(r"full|滿", clean, re.I):
-        return 0
-    m = re.match(r"^(\d+)\+?$", clean)
+        return (0, "0", False)
+    m = re.match(r"^(\d+)(\+)?$", clean)
     if not m:
         return None
     val = int(m.group(1))
-    return val if val >= 0 else None
+    if val < 0:
+        return None
+    is_plus = bool(m.group(2))
+    return (val, f"{val}+" if is_plus else str(val), is_plus)
+
+
+def _parse_elements_count_token(raw_text: str) -> int | None:
+    parsed = _parse_count_token_detail(raw_text)
+    return parsed[0] if parsed else None
+
+
+def _normalize_timestamp_str(raw_ts: str | None, fallback_iso: str) -> str:
+    txt = str(raw_ts or "").strip()
+    if not txt:
+        return fallback_iso.replace("T", " ")[:19]
+    # ISO e.g. "+2026-12-20T00:10:51+08:00" or "2026-12-20T00:10:51+08:00"
+    m_iso = re.match(r"^\+?(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})", txt)
+    if m_iso:
+        return f"{m_iso.group(1)} {m_iso.group(2)}"
+    # WKCDA e.g. "20/12/2026 00:14:33.000000"
+    m_dmy = re.match(r"^(\d{2})/(\d{2})/(\d{4})\s+(\d{2}:\d{2}:\d{2})", txt)
+    if m_dmy:
+        return f"{m_dmy.group(3)}-{m_dmy.group(2)}-{m_dmy.group(1)} {m_dmy.group(4)}"
+    return fallback_iso.replace("T", " ")[:19]
 
 
 def parse_elements_official_rows(
@@ -175,15 +214,20 @@ def parse_elements_official_rows(
     captured_at: str,
     day_of_week: int,
     hour_slot: int,
-) -> list[dict]:
+) -> tuple[list[dict], dict[str, dict]]:
     """
     從圓方官網公開停車場頁提取獨立嘅「北場 (tdc8p10-north)」與「南場 (tdc8p10-south)」實時空位，
     補齊政府 data.gov.hk 僅報合併總數 (tdc8p10) 嘅缺口。
     """
     if not html_text:
-        return []
+        return [], {}
     rows: list[dict] = []
-    for side, park_id in (("north", "tdc8p10-north"), ("south", "tdc8p10-south")):
+    snapshots: dict[str, dict] = {}
+    last_upd = _normalize_timestamp_str("", captured_at)
+    for side, park_id, label in (
+        ("north", "tdc8p10-north", "官方北場快照"),
+        ("south", "tdc8p10-south", "官方南場快照"),
+    ):
         m = re.search(
             rf"car-park-info__wrapper\s+{side}\b[\s\S]*?<h2>\s*([^<]+?)\s*</h2>",
             html_text,
@@ -191,9 +235,10 @@ def parse_elements_official_rows(
         )
         if not m:
             continue
-        vac_num = _parse_elements_count_token(m.group(1))
-        if vac_num is None:
+        parsed = _parse_count_token_detail(m.group(1))
+        if parsed is None:
             continue
+        vac_num, main_val, is_plus = parsed
         rows.append(
             {
                 "park_id": park_id,
@@ -203,16 +248,274 @@ def parse_elements_official_rows(
                 "vacancy": vac_num,
             }
         )
-    return rows
+        snapshots[park_id] = {
+            "vacancy": vac_num,
+            "mainValue": main_val,
+            "isPlus": is_plus,
+            "sourceLabel": label,
+            "lastUpdate": last_upd,
+            "mode": "override",
+        }
+    return rows, snapshots
 
 
 def collect_elements_official_rows(
     captured_at: str,
     day_of_week: int,
     hour_slot: int,
-) -> list[dict]:
+) -> tuple[list[dict], dict[str, dict]]:
     html_text = fetch_text_with_retry(ELEMENTS_OFFICIAL_PARKING_URL, retries=2, timeout=12)
     return parse_elements_official_rows(html_text, captured_at, day_of_week, hour_slot)
+
+
+def parse_festival_walk_official_rows(
+    payload: dict,
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> tuple[list[dict], dict[str, dict]]:
+    """
+    從又一城官網公開 JSON API 提取即時車位及充電位 (official-festival-walk)
+    範例: {"data":{"last_updated":"+2026-12-20T00:10:51+08:00","lot":"100+","ev-fast":2,"tesla":0,"ev":29}}
+    """
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return [], {}
+    parsed = _parse_count_token_detail(data.get("lot"))
+    if parsed is None:
+        return [], {}
+    vac_num, main_val, is_plus = parsed
+    last_upd = _normalize_timestamp_str(data.get("last_updated"), captured_at)
+
+    def _opt_int(key: str) -> int | None:
+        raw = data.get(key)
+        if raw is None or raw == "":
+            return None
+        try:
+            n = int(raw)
+            return n if n >= 0 else None
+        except (ValueError, TypeError):
+            return None
+
+    snap_entry: dict = {
+        "vacancy": vac_num,
+        "mainValue": main_val,
+        "isPlus": is_plus,
+        "sourceLabel": "又一城官方快照",
+        "lastUpdate": last_upd,
+        "mode": "override",
+    }
+    ev_fast = _opt_int("ev-fast")
+    tesla = _opt_int("tesla")
+    ev_med = _opt_int("ev")
+    if ev_fast is not None:
+        snap_entry["evFast"] = ev_fast
+    if tesla is not None:
+        snap_entry["tesla"] = tesla
+    if ev_med is not None:
+        snap_entry["evMed"] = ev_med
+
+    row = {
+        "park_id": "official-festival-walk",
+        "captured_at": captured_at,
+        "day_of_week": day_of_week,
+        "hour_slot": hour_slot,
+        "vacancy": vac_num,
+    }
+    return [row], {"official-festival-walk": snap_entry}
+
+
+def collect_festival_walk_official_rows(
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> tuple[list[dict], dict[str, dict]]:
+    payload = fetch_json_with_retry(FESTIVAL_WALK_OFFICIAL_PARKING_URL, retries=2, timeout=12)
+    return parse_festival_walk_official_rows(payload, captured_at, day_of_week, hour_slot)
+
+
+def parse_hkstp_official_rows(
+    payload: dict,
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> tuple[list[dict], dict[str, dict]]:
+    """
+    從香港科學園 HKSTP 官方 Open API 提取政府 API 缺漏嘅 P4 停車場 (hkstp-p4) 即時空位。
+    (P1/P2/P3 已在 data.gov.hk 即時提供，此處專注補漏 P4)
+    """
+    values = payload.get("value") if isinstance(payload, dict) else None
+    if not isinstance(values, list):
+        return [], {}
+    last_upd = _normalize_timestamp_str("", captured_at)
+    rows: list[dict] = []
+    snapshots: dict[str, dict] = {}
+    for item in values:
+        if not isinstance(item, dict):
+            continue
+        cp_code = str(item.get("carpark") or "").strip().upper()
+        if cp_code != "P4":
+            continue
+        pc = item.get("privateCar")
+        raw_vac = pc.get("vacancy") if isinstance(pc, dict) else None
+        try:
+            vac_num = int(raw_vac)
+        except (ValueError, TypeError):
+            continue
+        if vac_num < 0:
+            continue
+        rows.append(
+            {
+                "park_id": "hkstp-p4",
+                "captured_at": captured_at,
+                "day_of_week": day_of_week,
+                "hour_slot": hour_slot,
+                "vacancy": vac_num,
+            }
+        )
+        snapshots["hkstp-p4"] = {
+            "vacancy": vac_num,
+            "mainValue": str(vac_num),
+            "isPlus": False,
+            "sourceLabel": "科學園官方",
+            "lastUpdate": last_upd,
+            "mode": "override",
+        }
+    return rows, snapshots
+
+
+def collect_hkstp_official_rows(
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> tuple[list[dict], dict[str, dict]]:
+    payload = fetch_json_with_retry(HKSTP_OFFICIAL_VACANCY_URL, retries=2, timeout=12)
+    return parse_hkstp_official_rows(payload, captured_at, day_of_week, hour_slot)
+
+
+def parse_wkcda_official_rows(
+    payload: dict,
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+    gov_valid_ids: set[str] | None = None,
+) -> tuple[list[dict], dict[str, dict]]:
+    """
+    從西九文化區管理局 (WKCDA) 官方 Open API 提取 5 個停車場即時空位：
+    重點修復政府 data.gov.hk 經常錯報 M+ 停車場 (tdc52p1) 為「C / 暫停開放」之問題。
+    為免將深夜已關門（如故宮 B 區 23:00 後）之 0 位誤當開放爆滿：
+    - 若該場已存在於政府有效名單 (gov_valid_ids)，採用 WKCDA 最新數字；
+    - 若政府報為關閉/缺漏，僅在 WKCDA 實報 vacancy > 0 時才寫入（例如 M+ 實報 135 位）。
+    """
+    carparks = payload.get("carParks") if isinstance(payload, dict) else None
+    if not isinstance(carparks, list):
+        return [], {}
+    gov_set = gov_valid_ids if gov_valid_ids is not None else set()
+    rows: list[dict] = []
+    snapshots: dict[str, dict] = {}
+    for cp in carparks:
+        if not isinstance(cp, dict):
+            continue
+        wk_id = str(cp.get("id") or "").strip().upper()
+        gov_pid = WKCDA_TO_GOV_PARK_ID.get(wk_id)
+        if not gov_pid:
+            continue
+        open_status = str(cp.get("openingStatus") or "").strip().upper()
+        if open_status and open_status != "OPEN":
+            continue
+        vac_list = cp.get("vacancies")
+        if not isinstance(vac_list, list):
+            continue
+        pc_entry = next(
+            (v for v in vac_list if isinstance(v, dict) and str(v.get("vehicleType") or "").upper() == "P"),
+            None,
+        )
+        if not pc_entry:
+            continue
+        try:
+            vac_num = int(pc_entry.get("hourly"))
+        except (ValueError, TypeError):
+            continue
+        if vac_num < 0:
+            continue
+        if gov_pid not in gov_set and vac_num == 0:
+            # 政府報 CLOSED 且官網報 0，屬正常深夜休場，不寫入歷史統計以免污染滿座率
+            continue
+        last_upd = _normalize_timestamp_str(pc_entry.get("timestamp"), captured_at)
+        rows.append(
+            {
+                "park_id": gov_pid,
+                "captured_at": captured_at,
+                "day_of_week": day_of_week,
+                "hour_slot": hour_slot,
+                "vacancy": vac_num,
+            }
+        )
+        snapshots[gov_pid] = {
+            "vacancy": vac_num,
+            "mainValue": str(vac_num),
+            "isPlus": False,
+            "sourceLabel": "西九官方",
+            "lastUpdate": last_upd,
+            "mode": "heal_or_fresher",
+        }
+    return rows, snapshots
+
+
+def collect_wkcda_official_rows(
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+    gov_valid_ids: set[str] | None = None,
+) -> tuple[list[dict], dict[str, dict]]:
+    payload = fetch_json_with_retry(WKCDA_OFFICIAL_CARPARK_URL, retries=2, timeout=12)
+    return parse_wkcda_official_rows(payload, captured_at, day_of_week, hour_slot, gov_valid_ids)
+
+
+def merge_carpark_rows_dedup(base_rows: list[dict], extra_rows: list[dict]) -> list[dict]:
+    """
+    以 park_id 合併車場列，確保每個 park_id 在同一次 30 分鐘採集中只計入 1 次（後加入嘅官方實時數據可覆蓋過時政府紀錄）。
+    """
+    by_id: dict[str, dict] = {}
+    for r in base_rows:
+        pid = r.get("park_id")
+        if pid:
+            by_id[pid] = r
+    for r in extra_rows:
+        pid = r.get("park_id")
+        if pid:
+            by_id[pid] = r
+    return list(by_id.values())
+
+
+def write_official_live_snapshot(
+    stats_dir: Path,
+    entries: dict[str, dict],
+    captured_at: str,
+) -> None:
+    """
+    將非 CORS 官方公開數據（科學園 P4、西九文化區 M+ 等）及後備快照寫入 parking-stats/live_official_snapshot.json，
+    供前端透過 raw.githubusercontent.com (CORS=*) 零成本讀取最新官方空位。
+    """
+    stats_dir.mkdir(parents=True, exist_ok=True)
+    snap_file = stats_dir / "live_official_snapshot.json"
+    merged_entries: dict[str, dict] = {}
+    if snap_file.exists():
+        try:
+            old = json.loads(snap_file.read_text(encoding="utf-8"))
+            if isinstance(old, dict) and isinstance(old.get("entries"), dict):
+                merged_entries.update(old["entries"])
+        except Exception:
+            pass
+    merged_entries.update(entries)
+    payload = {
+        "updatedAt": captured_at,
+        "entries": merged_entries,
+    }
+    snap_file.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
 
 def parse_meter_space_index_csv(csv_text: str) -> dict[str, str]:
@@ -533,14 +836,68 @@ def run_self_test() -> int:
             '<div class="car-park-info__wrapper south "><h2>12</h2></div>'
             '<div class="car-park-info__wrapper north "><h2>99+</h2></div>'
         )
-        el_rows = parse_elements_official_rows(mock_elements_html, iso_str, dow, slot)
+        el_rows, el_snaps = parse_elements_official_rows(mock_elements_html, iso_str, dow, slot)
         assert len(el_rows) == 2, f"Expected 2 ELEMENTS rows, got {len(el_rows)}"
         el_map = {r["park_id"]: r["vacancy"] for r in el_rows}
         assert el_map["tdc8p10-north"] == 99 and el_map["tdc8p10-south"] == 12
+        assert el_snaps["tdc8p10-north"]["mainValue"] == "99+" and el_snaps["tdc8p10-north"]["isPlus"]
 
-        test_rows = rows + el_rows + [
-            {"park_id": sample_cid, "captured_at": iso_str, "day_of_week": dow, "hour_slot": slot, "vacancy": 1}
-        ]
+        mock_fw_payload = {
+            "data": {
+                "last_updated": "+2026-12-20T00:10:51+08:00",
+                "lot": "100+",
+                "ev-fast": 2,
+                "tesla": 0,
+                "ev": 29,
+            }
+        }
+        fw_rows, fw_snaps = parse_festival_walk_official_rows(mock_fw_payload, iso_str, dow, slot)
+        assert len(fw_rows) == 1 and fw_rows[0]["park_id"] == "official-festival-walk"
+        assert fw_rows[0]["vacancy"] == 100
+        assert fw_snaps["official-festival-walk"]["evFast"] == 2
+        assert fw_snaps["official-festival-walk"]["lastUpdate"] == "2026-12-20 00:10:51"
+
+        mock_hkstp_payload = {
+            "value": [
+                {"carpark": "P1", "privateCar": {"vacancy": 190}},
+                {"carpark": "P4", "privateCar": {"vacancy": 42}},
+            ]
+        }
+        hkstp_rows, hkstp_snaps = parse_hkstp_official_rows(mock_hkstp_payload, iso_str, dow, slot)
+        assert len(hkstp_rows) == 1 and hkstp_rows[0]["park_id"] == "hkstp-p4" and hkstp_rows[0]["vacancy"] == 42
+        assert hkstp_snaps["hkstp-p4"]["vacancy"] == 42
+
+        mock_wkcda_payload = {
+            "carParks": [
+                {
+                    "id": "CP003",
+                    "openingStatus": "OPEN",
+                    "vacancies": [{"vehicleType": "P", "hourly": 135, "timestamp": "20/12/2026 00:14:33.000000"}],
+                },
+                {
+                    "id": "CP004",
+                    "openingStatus": "OPEN",
+                    "vacancies": [{"vehicleType": "P", "hourly": 0, "timestamp": "20/12/2026 00:14:33.000000"}],
+                },
+            ]
+        }
+        # 假設政府名單缺 CP003 (M+) 與 CP004 (故宮)：CP003 有 135 位應修復寫入，CP004 報 0 屬深夜關門不應誤寫
+        wk_rows, wk_snaps = parse_wkcda_official_rows(mock_wkcda_payload, iso_str, dow, slot, gov_valid_ids=set())
+        assert len(wk_rows) == 1 and wk_rows[0]["park_id"] == "tdc52p1" and wk_rows[0]["vacancy"] == 135
+        assert wk_snaps["tdc52p1"]["lastUpdate"] == "2026-12-20 00:14:33"
+
+        all_snaps = {**el_snaps, **fw_snaps, **hkstp_snaps, **wk_snaps}
+        write_official_live_snapshot(tmp_path, all_snaps, iso_str)
+        saved_snap = json.loads((tmp_path / "live_official_snapshot.json").read_text(encoding="utf-8"))
+        assert saved_snap["entries"]["hkstp-p4"]["vacancy"] == 42
+        assert saved_snap["entries"]["tdc52p1"]["vacancy"] == 135
+
+        test_rows = merge_carpark_rows_dedup(
+            rows,
+            el_rows + fw_rows + hkstp_rows + wk_rows + [
+                {"park_id": sample_cid, "captured_at": iso_str, "day_of_week": dow, "hour_slot": slot, "vacancy": 1}
+            ],
+        )
         for wk in range(12):
             update_github_rolling_stats(tmp_path, test_rows, iso_str, dow, slot)
         saved = json.loads((tmp_path / f"stats_day_{dow}.json").read_text(encoding="utf-8"))
@@ -548,6 +905,9 @@ def run_self_test() -> int:
         assert saved["slots"][str(slot)]["p_ok_full"][2] > 0
         assert round(saved["slots"][str(slot)]["p_ok_25"][1] / MAX_ROLLING_WEEKS) == 25
         assert saved["slots"][str(slot)][sample_cid][0] == MAX_ROLLING_WEEKS
+        assert saved["slots"][str(slot)]["official-festival-walk"][0] == MAX_ROLLING_WEEKS
+        assert saved["slots"][str(slot)]["hkstp-p4"][0] == MAX_ROLLING_WEEKS
+        assert saved["slots"][str(slot)]["tdc52p1"][0] == MAX_ROLLING_WEEKS
 
     print(
         f"[SELF-TEST OK] HKT={iso_str}, day_of_week={dow}, hour_slot={slot}, "
@@ -588,15 +948,31 @@ def main() -> int:
     captured_at, day_of_week, hour_slot = compute_hkt_slot(now_hkt)
 
     payload = fetch_json_with_retry(DATA_GOV_VACANCY_URL)
-    carpark_rows = extract_valid_rows(payload, captured_at, day_of_week, hour_slot)
+    gov_rows = extract_valid_rows(payload, captured_at, day_of_week, hour_slot)
+    gov_valid_ids = {r["park_id"] for r in gov_rows}
 
-    elements_rows: list[dict] = []
-    try:
-        elements_rows = collect_elements_official_rows(captured_at, day_of_week, hour_slot)
-        if elements_rows:
-            carpark_rows.extend(elements_rows)
-    except Exception as exc:
-        print(f"警告：拉取圓方官網南北場實時空位暫時略過 ({exc})", file=sys.stderr)
+    official_extra_rows: list[dict] = []
+    official_snapshot_entries: dict[str, dict] = {}
+    official_summary_parts: list[str] = []
+
+    for source_name, collector_fn in (
+        ("圓方官網南北場", lambda: collect_elements_official_rows(captured_at, day_of_week, hour_slot)),
+        ("又一城官方API", lambda: collect_festival_walk_official_rows(captured_at, day_of_week, hour_slot)),
+        ("科學園P4官方API", lambda: collect_hkstp_official_rows(captured_at, day_of_week, hour_slot)),
+        ("西九文化區官方API", lambda: collect_wkcda_official_rows(captured_at, day_of_week, hour_slot, gov_valid_ids)),
+    ):
+        try:
+            src_rows, src_snaps = collector_fn()
+            if src_rows:
+                official_extra_rows.extend(src_rows)
+            if src_snaps:
+                official_snapshot_entries.update(src_snaps)
+            official_summary_parts.append(f"{source_name}:{len(src_rows)}")
+        except Exception as exc:
+            print(f"警告：拉取{source_name}實時空位暫時略過 ({exc})", file=sys.stderr)
+            official_summary_parts.append(f"{source_name}:0")
+
+    carpark_rows = merge_carpark_rows_dedup(gov_rows, official_extra_rows)
 
     meter_rows: list[dict] = []
     if has_github_stats or dry_run:
@@ -612,23 +988,27 @@ def main() -> int:
 
     print(
         f"[{captured_at}] HKT 星期({day_of_week}) 時段格({hour_slot}/47)："
-        f"擷取 {len(carpark_rows)} 個車場（含圓方官網南北場 {len(elements_rows)} 筆）+ {len(meter_rows)} 組路邊咪錶路段快照。"
+        f"擷取 {len(carpark_rows)} 個車場（官方直連 {' / '.join(official_summary_parts)}）+ {len(meter_rows)} 組路邊咪錶路段快照。"
     )
 
     if dry_run:
         print("[DRY-RUN] 車場樣本：", json.dumps(carpark_rows[:2], ensure_ascii=False))
-        print("[DRY-RUN] 圓方官網樣本：", json.dumps(elements_rows, ensure_ascii=False))
+        print("[DRY-RUN] 官方直連樣本：", json.dumps(official_extra_rows, ensure_ascii=False))
+        print("[DRY-RUN] 官方快照鍵：", sorted(official_snapshot_entries.keys()))
         print("[DRY-RUN] 咪錶樣本：", json.dumps(meter_rows[:2], ensure_ascii=False))
         return 0
 
     combined_stats_rows = carpark_rows + meter_rows
     if has_github_stats and combined_stats_rows:
+        stats_path = Path(stats_dir_str)
         cnt = update_github_rolling_stats(
-            Path(stats_dir_str), combined_stats_rows, captured_at, day_of_week, hour_slot
+            stats_path, combined_stats_rows, captured_at, day_of_week, hour_slot
         )
+        if official_snapshot_entries:
+            write_official_live_snapshot(stats_path, official_snapshot_entries, captured_at)
         print(
             f"[GitHub Rolling Stats] 已更新 stats_day_{day_of_week}.json"
-            f"（時段 {hour_slot}，合共 {cnt} 個車場及咪錶路段）。"
+            f"（時段 {hour_slot}，合共 {cnt} 個車場及咪錶路段；官方快照 {len(official_snapshot_entries)} 項）。"
         )
 
     if has_supabase and carpark_rows:

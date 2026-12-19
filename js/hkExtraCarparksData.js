@@ -924,6 +924,32 @@ export const CURATED_HK_EXTRA_CARPARKS = [
     privilegeText: '假日大埔超級城停車場排長龍時的最佳替補車場，行天橋 2 分鐘即入超級城'
   },
   {
+    parkId: 'hkstp-p4',
+    predictionParkId: 'hkstp-p4',
+    name: '科學園停車場 P4（19W/17W大樓）',
+    mtrStation: '大學站',
+    aliases: [
+      '科學園 P4',
+      '科學園停車場 P4',
+      '科學園P4',
+      '香港科學園 P4',
+      'HKSTP P4',
+      'Science Park P4',
+      '19W大樓',
+      '17W大樓'
+    ],
+    excludeGovKeywords: ['P1', 'P2', 'P3', '逸瓏', '中大', '科城路'],
+    totalSpaces: 320,
+    district: '沙田區',
+    displayAddress: '新界沙田白石角香港科學園科技大道西19號（19W大樓地庫／相連17W大樓，政府API缺漏，已接駁科學園官方公開數據）',
+    latitude: 22.42729,
+    longitude: 114.20815,
+    heightLimit: 2.1,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '時租 $20/hr（只收八達通）',
+    privilegeText: '科學園場內消費滿 $200 免 2 小時 / $400 免 4 小時（設有電動車中速及快速充電站）'
+  },
+  {
     parkId: 'extra-mayfair-by-the-sea',
     name: '白石角逸瓏坊停車場（逸瓏灣）',
     aliases: ['逸瓏坊', '逸瓏灣', '白石角逸瓏坊', 'Mayfair By The Sea', 'Mayfair Lane'],

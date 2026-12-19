@@ -358,18 +358,19 @@ export const CURATED_HK_MALL_CARPARKS = [
   },
   {
     parkId: 'mall-festival-walk',
+    predictionParkId: 'official-festival-walk',
     name: '又一城停車場',
     mtrStation: '九龍塘站',
     aliases: ['又一城', 'Festival Walk', '九龍塘站'],
     totalSpaces: 830,
     district: '深水埗區',
-    displayAddress: '九龍九龍塘達之路80號',
+    displayAddress: '九龍九龍塘達之路80號（已直連又一城官方即時車位及充電位 API）',
     latitude: 22.3373,
     longitude: 114.1746,
     heightLimit: 2.1,
     openingHoursText: '24小時開放',
     hourlyRateText: '一至四 $24/hr｜五至日及假期 $26/hr｜平日日泊 $130',
-    privilegeText: '17:00 後入車免消費即享首 1 小時免費；一至四滿 $200 免 2 小時，五至日滿 $500 免 2 小時（戲票額外 +1 小時）'
+    privilegeText: '17:00 後入車免消費即享首 1 小時免費；一至四滿 $200 免 2 小時，五至日滿 $500 免 2 小時（戲票額外 +1 小時；P1 設 4 快充 + 6 Tesla Supercharger、P3 設 30 中速充電）'
   },
   {
     parkId: 'mall-dragon-centre',
