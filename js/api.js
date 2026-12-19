@@ -336,10 +336,62 @@ function parseTdRemarkExtras(remarkTc = '') {
   return { feeText, spaces };
 }
 
+const ELEMENTS_OFFICIAL_PARKING_URL =
+  'https://www.elementshk.com/eng/elements/location/parking';
+
+function parseElementsCountToken(rawText = '') {
+  const clean = String(rawText || '').replace(/<[^>]+>/g, '').trim();
+  if (!clean) return null;
+  if (/full|滿/i.test(clean)) {
+    return { rawVacancy: 0, mainValue: '0', isPlus: false };
+  }
+  const m = clean.match(/^(\d+)(\+)?$/);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num < 0) return null;
+  const isPlus = Boolean(m[2]);
+  return { rawVacancy: num, mainValue: isPlus ? `${num}+` : String(num), isPlus };
+}
+
+/**
+ * 直接讀取圓方官網公開停車場頁（官方已開放 Access-Control-Allow-Origin: *）
+ * 解決政府 data.gov.hk 僅報單一總數／延遲問題，即時分開取得「圓方北場」及「圓方南場」與官方 App 同步之實時車位數
+ */
+async function fetchElementsLiveSplitVacancy() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const bucket = Math.floor(Date.now() / 30000);
+    const res = await fetch(`${ELEMENTS_OFFICIAL_PARKING_URL}?_t=${bucket}`, {
+      signal: controller.signal
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const southMatch = html.match(
+      /car-park-info__wrapper\s+south[\s\S]*?<h2>\s*([^<]+?)\s*<\/h2>/i
+    );
+    const northMatch = html.match(
+      /car-park-info__wrapper\s+north[\s\S]*?<h2>\s*([^<]+?)\s*<\/h2>/i
+    );
+    const south = southMatch ? parseElementsCountToken(southMatch[1]) : null;
+    const north = northMatch ? parseElementsCountToken(northMatch[1]) : null;
+    if (!south && !north) return null;
+
+    const nowHkt = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    const lastUpdate = nowHkt.toISOString().replace('T', ' ').slice(0, 19);
+    return { south, north, lastUpdate };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * 拉取並以 park_Id 合併政府「車場基本資料」、「私家車即時空位」及香港熱門商場收費優惠庫
  */
 export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
+  const elementsSplitPromise = fetchElementsLiveSplitVacancy();
   const infoPromise =
     !cachedInfoList || forceRefreshInfo
       ? fetchJsonWithTimeout(DATA_GOV_INFO_URL).catch((err) => {
@@ -366,10 +418,11 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
           .catch(() => cachedTdRemarkMap || new Map())
       : Promise.resolve(cachedTdRemarkMap);
 
-  const [infoData, vacancyData, tdRemarkMap] = await Promise.all([
+  const [infoData, vacancyData, tdRemarkMap, elementsLive] = await Promise.all([
     infoPromise,
     vacancyPromise,
-    tdBasicPromise
+    tdBasicPromise,
+    elementsSplitPromise
   ]);
 
   const infoResults = Array.isArray(infoData?.results) ? infoData.results : [];
@@ -513,29 +566,64 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     const targetIdx = merged.findIndex((g) => g.name === govTargetName);
     if (targetIdx !== -1) {
       const baseGov = merged[targetIdx];
-      const expandedRecords = splitItems.map((sub) => ({
-        ...baseGov,
-        parkId: `${baseGov.parkId}-${sub.splitIdSuffix || sub.parkId}`,
-        predictionParkId: baseGov.parkId,
-        sharedVacancyNote: sub.sharedVacancyNote || null,
-        name: sub.name,
-        mtrStation: sub.mtrStation || baseGov.mtrStation || null,
-        isMtrParkAndRide: Boolean(sub.isMtrParkAndRide || baseGov.isMtrParkAndRide),
-        aliases: [...new Set([...(baseGov.aliases || []), ...(sub.aliases || [])])],
-        displayAddress: sub.displayAddress || baseGov.displayAddress,
-        district: sub.district || baseGov.district,
-        latitude: sub.latitude,
-        longitude: sub.longitude,
-        openingHoursText: baseGov.openingHoursText || sub.openingHoursText || null,
-        heightLimit: baseGov.heightLimit || sub.heightLimit || null,
-        totalSpaces: baseGov.totalSpaces || sub.totalSpaces || null,
-        extraDetails: {
-          ...(baseGov.extraDetails || {}),
-          totalSpaces: baseGov.totalSpaces || sub.totalSpaces || null
-        },
-        hourlyRateText: baseGov.hourlyRateText || sub.hourlyRateText || null,
-        privilegeText: baseGov.privilegeText || sub.privilegeText || null
-      }));
+      const expandedRecords = splitItems.map((sub) => {
+        const liveElementsLot =
+          govTargetName === '圓方停車場' && elementsLive
+            ? sub.splitIdSuffix === 'north'
+              ? elementsLive.north
+              : sub.splitIdSuffix === 'south'
+                ? elementsLive.south
+                : null
+            : null;
+
+        let resolvedVacancyEval = baseGov.vacancyEval;
+        let resolvedLastUpdate = baseGov.lastUpdate;
+        let resolvedSharedNote = sub.sharedVacancyNote || null;
+        let resolvedTotalSpaces = baseGov.totalSpaces || sub.totalSpaces || null;
+
+        if (liveElementsLot) {
+          const liveEval = evaluatePrivateCarVacancy('OPEN', {
+            vacancy_type: 'A',
+            vacancy: liveElementsLot.rawVacancy,
+            lastupdate: elementsLive.lastUpdate
+          });
+          if (liveElementsLot.isPlus) {
+            liveEval.mainValue = liveElementsLot.mainValue;
+          }
+          resolvedVacancyEval = liveEval;
+          resolvedLastUpdate = elementsLive.lastUpdate;
+          resolvedSharedNote =
+            sub.splitIdSuffix === 'north' ? '官方北場實時' : '官方南場實時';
+          // 拆開獨立南北場實時數時，不套用南北合共 896 分母以免誤導剩餘比例
+          resolvedTotalSpaces = null;
+        }
+
+        return {
+          ...baseGov,
+          parkId: `${baseGov.parkId}-${sub.splitIdSuffix || sub.parkId}`,
+          predictionParkId: baseGov.parkId,
+          sharedVacancyNote: resolvedSharedNote,
+          name: sub.name,
+          mtrStation: sub.mtrStation || baseGov.mtrStation || null,
+          isMtrParkAndRide: Boolean(sub.isMtrParkAndRide || baseGov.isMtrParkAndRide),
+          aliases: [...new Set([...(baseGov.aliases || []), ...(sub.aliases || [])])],
+          displayAddress: sub.displayAddress || baseGov.displayAddress,
+          district: sub.district || baseGov.district,
+          latitude: sub.latitude,
+          longitude: sub.longitude,
+          openingHoursText: baseGov.openingHoursText || sub.openingHoursText || null,
+          heightLimit: baseGov.heightLimit || sub.heightLimit || null,
+          totalSpaces: resolvedTotalSpaces,
+          lastUpdate: resolvedLastUpdate,
+          vacancyEval: resolvedVacancyEval,
+          extraDetails: {
+            ...(baseGov.extraDetails || {}),
+            totalSpaces: baseGov.totalSpaces || sub.totalSpaces || null
+          },
+          hourlyRateText: baseGov.hourlyRateText || sub.hourlyRateText || null,
+          privilegeText: baseGov.privilegeText || sub.privilegeText || null
+        };
+      });
       merged.splice(targetIdx, 1, ...expandedRecords);
     }
   }

@@ -359,6 +359,8 @@ function buildVacancyPill(park, isTopPick) {
 
   if (typeof raw === 'number' && raw >= 0 && vacancyEval?.vacancyType === 'A') {
     if (raw === 0) return { text: '已滿', pillTone: 'red' };
+    const displayNum = vacancyEval.mainValue === '99+' ? '99+' : String(raw);
+    const sharedPrefix = park.sharedVacancyNote === '南北總計' ? '共' : '';
     const suffix =
       currentMapState.activeCategory === 'ev' && park.hasEvCharging
         ? '位⚡'
@@ -366,7 +368,7 @@ function buildVacancyPill(park, isTopPick) {
           ? '錶'
           : '位';
     return {
-      text: `${raw}${suffix}`,
+      text: `${sharedPrefix}${displayNum}${suffix}`,
       pillTone: toneKey
     };
   }
@@ -561,9 +563,11 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
         activeVacEval.vacancyType === 'A'
       ? currentMapState.activeCategory === 'motorcycle'
         ? `${activeVacEval.rawVacancy} 骨位`
-        : park.totalSpaces
-          ? `${activeVacEval.rawVacancy}/${park.totalSpaces} 位`
-          : `${activeVacEval.rawVacancy} 位`
+        : park.sharedVacancyNote === '南北總計'
+          ? `南北共 ${activeVacEval.rawVacancy} 位`
+          : park.totalSpaces
+            ? `${activeVacEval.mainValue || activeVacEval.rawVacancy}/${park.totalSpaces} 位`
+            : `${activeVacEval.mainValue || activeVacEval.rawVacancy} 位`
       : activeVacEval?.mainValue || '開放';
 
   const distKm = Number.isFinite(park.distKm)
