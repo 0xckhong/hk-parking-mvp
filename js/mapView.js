@@ -274,7 +274,9 @@ function getParkFeeEval(park) {
 
 function getParkPrediction(park) {
   if (!park || !(currentMapState.predictionsMap instanceof Map)) return null;
-  const pred = currentMapState.predictionsMap.get(park.predictionParkId || park.parkId);
+  const pred =
+    currentMapState.predictionsMap.get(park.parkId) ||
+    (park.predictionParkId ? currentMapState.predictionsMap.get(park.predictionParkId) : null);
   return pred && pred.sampleCount >= 1 ? pred : null;
 }
 

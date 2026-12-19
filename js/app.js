@@ -1233,13 +1233,17 @@ async function refreshVisiblePredictions() {
   const { url, anonKey } = getActiveSupabaseConfig();
   const useGithubAllHk = !(url && anonKey);
 
-  // 使用 GitHub 滾動統計分支時為純記憶體查表，一次過為全港車場計算預測以便拖動地圖到各區都即時顯示「估XX位」
+  // 使用 GitHub 滾動統計分支時為純記憶體查表，一次過為全港車場（連同圓方官方南北場獨立 ID 與後備 ID）計算預測
   const targetIds = useGithubAllHk
     ? [
         ...new Set(
           combinedPool
             .filter((p) => !p.isCuratedSupplement || p.predictionParkId)
-            .map((p) => p.predictionParkId || p.parkId)
+            .flatMap((p) =>
+              p.predictionParkId && p.predictionParkId !== p.parkId
+                ? [p.parkId, p.predictionParkId]
+                : [p.parkId]
+            )
         )
       ]
     : [
@@ -1251,7 +1255,11 @@ async function refreshVisiblePredictions() {
             Math.max(state.radiusKm, 3.5),
             'distance',
             state.destination.label
-          ).map((p) => p.predictionParkId || p.parkId)
+          ).flatMap((p) =>
+            p.predictionParkId && p.predictionParkId !== p.parkId
+              ? [p.parkId, p.predictionParkId]
+              : [p.parkId]
+          )
         )
       ];
 
@@ -1646,7 +1654,9 @@ function buildPredictionBannerHtml(park) {
       ? `往績（${formatDayAndSlotLabel(dayOfWeek, hourSlot)}）`
       : '往績同日同時段';
 
-  const pred = state.predictionsMap.get(park.predictionParkId || park.parkId);
+  const pred =
+    state.predictionsMap.get(park.parkId) ||
+    (park.predictionParkId ? state.predictionsMap.get(park.predictionParkId) : null);
   const unitWord = park.isStreetMeter ? '個吉錶' : '位';
   const riskWord = park.isStreetMeter ? '全滿風險' : '滿座風險';
 

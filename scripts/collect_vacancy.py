@@ -14,6 +14,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -32,6 +33,9 @@ TD_METER_SPACE_INFO_CSV_URL = (
 )
 TD_METER_OCCUPANCY_CSV_URL = (
     "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
+)
+ELEMENTS_OFFICIAL_PARKING_URL = (
+    "https://www.elementshk.com/eng/elements/location/parking"
 )
 HKT_TZ = ZoneInfo("Asia/Hong_Kong")
 RETENTION_DAYS = 60
@@ -151,6 +155,64 @@ def fetch_text_with_retry(url: str, retries: int = 3, timeout: int = 25) -> str:
             if attempt < retries:
                 time.sleep(2 * attempt)
     raise RuntimeError(f"無法拉取 CSV ({url}): {last_err}")
+
+
+def _parse_elements_count_token(raw_text: str) -> int | None:
+    clean = re.sub(r"<[^>]+>", "", str(raw_text or "")).strip()
+    if not clean:
+        return None
+    if re.search(r"full|滿", clean, re.I):
+        return 0
+    m = re.match(r"^(\d+)\+?$", clean)
+    if not m:
+        return None
+    val = int(m.group(1))
+    return val if val >= 0 else None
+
+
+def parse_elements_official_rows(
+    html_text: str,
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> list[dict]:
+    """
+    從圓方官網公開停車場頁提取獨立嘅「北場 (tdc8p10-north)」與「南場 (tdc8p10-south)」實時空位，
+    補齊政府 data.gov.hk 僅報合併總數 (tdc8p10) 嘅缺口。
+    """
+    if not html_text:
+        return []
+    rows: list[dict] = []
+    for side, park_id in (("north", "tdc8p10-north"), ("south", "tdc8p10-south")):
+        m = re.search(
+            rf"car-park-info__wrapper\s+{side}\b[\s\S]*?<h2>\s*([^<]+?)\s*</h2>",
+            html_text,
+            re.I,
+        )
+        if not m:
+            continue
+        vac_num = _parse_elements_count_token(m.group(1))
+        if vac_num is None:
+            continue
+        rows.append(
+            {
+                "park_id": park_id,
+                "captured_at": captured_at,
+                "day_of_week": day_of_week,
+                "hour_slot": hour_slot,
+                "vacancy": vac_num,
+            }
+        )
+    return rows
+
+
+def collect_elements_official_rows(
+    captured_at: str,
+    day_of_week: int,
+    hour_slot: int,
+) -> list[dict]:
+    html_text = fetch_text_with_retry(ELEMENTS_OFFICIAL_PARKING_URL, retries=2, timeout=12)
+    return parse_elements_official_rows(html_text, captured_at, day_of_week, hour_slot)
 
 
 def parse_meter_space_index_csv(csv_text: str) -> dict[str, str]:
@@ -467,7 +529,16 @@ def run_self_test() -> int:
         idx_map = parse_meter_space_index_csv(mock_space_csv)
         assert len(idx_map) == 2 and idx_map["S1"] == sample_cid
 
-        test_rows = rows + [
+        mock_elements_html = (
+            '<div class="car-park-info__wrapper south "><h2>12</h2></div>'
+            '<div class="car-park-info__wrapper north "><h2>99+</h2></div>'
+        )
+        el_rows = parse_elements_official_rows(mock_elements_html, iso_str, dow, slot)
+        assert len(el_rows) == 2, f"Expected 2 ELEMENTS rows, got {len(el_rows)}"
+        el_map = {r["park_id"]: r["vacancy"] for r in el_rows}
+        assert el_map["tdc8p10-north"] == 99 and el_map["tdc8p10-south"] == 12
+
+        test_rows = rows + el_rows + [
             {"park_id": sample_cid, "captured_at": iso_str, "day_of_week": dow, "hour_slot": slot, "vacancy": 1}
         ]
         for wk in range(12):
@@ -519,6 +590,14 @@ def main() -> int:
     payload = fetch_json_with_retry(DATA_GOV_VACANCY_URL)
     carpark_rows = extract_valid_rows(payload, captured_at, day_of_week, hour_slot)
 
+    elements_rows: list[dict] = []
+    try:
+        elements_rows = collect_elements_official_rows(captured_at, day_of_week, hour_slot)
+        if elements_rows:
+            carpark_rows.extend(elements_rows)
+    except Exception as exc:
+        print(f"警告：拉取圓方官網南北場實時空位暫時略過 ({exc})", file=sys.stderr)
+
     meter_rows: list[dict] = []
     if has_github_stats or dry_run:
         try:
@@ -533,11 +612,12 @@ def main() -> int:
 
     print(
         f"[{captured_at}] HKT 星期({day_of_week}) 時段格({hour_slot}/47)："
-        f"擷取 {len(carpark_rows)} 個車場 + {len(meter_rows)} 組路邊咪錶路段快照。"
+        f"擷取 {len(carpark_rows)} 個車場（含圓方官網南北場 {len(elements_rows)} 筆）+ {len(meter_rows)} 組路邊咪錶路段快照。"
     )
 
     if dry_run:
         print("[DRY-RUN] 車場樣本：", json.dumps(carpark_rows[:2], ensure_ascii=False))
+        print("[DRY-RUN] 圓方官網樣本：", json.dumps(elements_rows, ensure_ascii=False))
         print("[DRY-RUN] 咪錶樣本：", json.dumps(meter_rows[:2], ensure_ascii=False))
         return 0
 

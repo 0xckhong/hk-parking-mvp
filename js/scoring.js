@@ -864,7 +864,9 @@ export function filterAndSortCarparks(
     );
 
     const prediction = predictionsMap
-      ? predictionsMap.get(park.predictionParkId || park.parkId) || null
+      ? predictionsMap.get(park.parkId) ||
+        (park.predictionParkId ? predictionsMap.get(park.predictionParkId) : null) ||
+        null
       : null;
     const effectiveVacancyScore = isScheduled
       ? evaluateFutureSlotScore(park, prediction, targetSlot)
