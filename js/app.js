@@ -530,7 +530,7 @@ function selectSkin(skinId) {
   const skin = applySkinToDocument(skinId);
   state.activeSkinId = skin.id;
   if (skin.isLight) {
-    setParkingMapTileStyle('hk_official');
+    setParkingMapTileStyle('modern_light');
   } else if (prevSkin?.isLight) {
     setParkingMapTileStyle('dark');
   }
@@ -3300,7 +3300,7 @@ function initApp() {
     onScrollToCard: scrollToCarparkCard
   });
   if (bootSkin.isLight) {
-    setParkingMapTileStyle('hk_official');
+    setParkingMapTileStyle('modern_light');
   }
   bindEvents();
   registerServiceWorker();

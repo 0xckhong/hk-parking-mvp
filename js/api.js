@@ -4,6 +4,7 @@ import {
   DATA_GOV_VACANCY_URL,
   GITHUB_STATS_BASE_URL,
   NOMINATIM_SEARCH_URL,
+  PHOTON_SEARCH_URL,
   HK_GEODATA_SEARCH_URL,
   HK_ALS_SEARCH_URL
 } from './config.js';
@@ -1780,14 +1781,83 @@ async function queryNominatimLocations(cleanQuery) {
     });
 }
 
+async function queryPhotonLocations(cleanQuery) {
+  const params = new URLSearchParams({
+    q: cleanQuery,
+    lat: '22.3193',
+    lon: '114.1694',
+    bbox: '113.80,22.13,114.46,22.58',
+    limit: '6'
+  });
+
+  const data = await fetchJsonWithTimeout(
+    `${PHOTON_SEARCH_URL}?${params.toString()}`,
+    {},
+    3800
+  );
+  const features = Array.isArray(data?.features) ? data.features : [];
+  if (features.length === 0) return [];
+
+  const hasCjk = /[\u4e00-\u9fff]/.test(cleanQuery);
+  const qNorm = normalizeSearchKey(cleanQuery);
+
+  return features
+    .filter((feat) => {
+      const coords = feat?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) return false;
+      const lon = Number(coords[0]);
+      const lat = Number(coords[1]);
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon) ||
+        lat < 22.13 ||
+        lat > 22.58 ||
+        lon < 113.8 ||
+        lon > 114.46
+      ) {
+        return false;
+      }
+      const props = feat.properties || {};
+      const hay = `${props.name || ''} ${props.street || ''} ${props.district || ''}`;
+      if (hasCjk && qNorm.length >= 2) {
+        if (!normalizeSearchKey(hay).includes(qNorm)) {
+          return false;
+        }
+      }
+      return Boolean(props.name || props.street);
+    })
+    .map((feat, idx) => {
+      const [lon, lat] = feat.geometry.coordinates;
+      const props = feat.properties || {};
+      const primaryName = String(props.name || props.street || cleanQuery).trim();
+      const addrBits = [
+        props.district || props.county || '',
+        props.street || '',
+        props.housenumber || ''
+      ].filter(Boolean);
+      return {
+        name: primaryName,
+        aliases: [],
+        displayName: addrBits.join(' · ') || primaryName,
+        district: props.district || props.county || '',
+        tag: props.osm_key === 'amenity' || props.osm_key === 'shop' ? '商戶地標' : '地圖地標',
+        lat: Number(lat),
+        lon: Number(lon),
+        source: 'photon',
+        basePriority: Math.max(12, 46 - idx * 5)
+      };
+    });
+}
+
 /**
  * 多引擎香港智能地點、街道、門牌、俗稱及停車場搜尋
  * 同步整合：
- * 1. 香港車主熱門食街／市集俗稱庫（如「東大街」→ 筲箕灣東大街、「女人街」、「波鞋街」、「花墟」）
- * 2. 本機精準多期／多入口車場庫 + 政府即時車場庫 + 全港 18,000+ 路邊咪錶街道索引
- * 3. 香港地政總署官方 GeoInfo Map API (map.gov.hk，HK1980 Grid → WGS-84 亞米級轉換)
- * 4. 香港政府資訊科技總監辦公室 ALS 地址查詢 API (als.gov.hk，精準門牌大廈)
- * 5. OpenStreetMap Nominatim（加入中文連續詞組過濾，徹底杜絕拆單字亂配）
+ * 1. 直接貼上座標或 Google Maps 連結（自動提取 WGS-84 經緯度）
+ * 2. 香港車主熱門食街／市集俗稱庫（如「東大街」→ 筲箕灣東大街、「女人街」、「波鞋街」、「花墟」）
+ * 3. 本機精準多期／多入口車場庫 + 政府即時車場庫 + 地政總署 717 登記場 + 環保署 EV 充電站 + 全港 1,100+ 路邊咪錶街道索引
+ * 4. 香港地政總署官方 GeoInfo Map API (map.gov.hk，HK1980 Grid → WGS-84 亞米級轉換)
+ * 5. 香港政府資訊科技總監辦公室 ALS 地址查詢 API (als.gov.hk，精準門牌大廈)
+ * 6. OpenStreetMap Nominatim + Photon 雙模糊地標搜尋引擎（加入中文連續詞組過濾，徹底杜絕拆單字亂配）
  */
 export async function searchHongKongLocations(
   query,
@@ -1800,17 +1870,19 @@ export async function searchHongKongLocations(
   const qNorm = normalizeSearchKey(cleanQuery);
   if (!qNorm) return [];
 
-  // 0. 支援直接貼上經緯度座標（例如 Google Maps 複製嘅 "22.2777, 114.2301"）
-  const coordMatch = cleanQuery.match(
-    /^\s*(22\.\d{3,8})\s*[,，\s]\s*(11[34]\.\d{3,8})\s*$/
-  );
+  // 0. 支援直接貼上經緯度座標或 Google Maps 連結（例如 "22.2777, 114.2301" 或 ".../@22.281,114.185,17z" 或 "!3d22.281!4d114.185"）
+  const coordMatch =
+    cleanQuery.match(/^\s*(22\.\d{3,8})\s*[,，\s]\s*(11[34]\.\d{3,8})\s*$/) ||
+    cleanQuery.match(/!3d(22\.\d{3,8})!4d(11[34]\.\d{3,8})/) ||
+    cleanQuery.match(/@(22\.\d{3,8}),(11[34]\.\d{3,8})/) ||
+    cleanQuery.match(/[?&](?:q|query|ll|destination)=(22\.\d{3,8}),(11[34]\.\d{3,8})/);
   if (coordMatch) {
     const lat = Number(coordMatch[1]);
     const lon = Number(coordMatch[2]);
     return [
       {
         name: `座標定位 (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
-        displayName: '直接輸入 WGS-84 經緯度座標',
+        displayName: '已自動解析經緯度／地圖連結座標',
         district: '自訂座標',
         tag: '經緯度',
         lat,
@@ -1943,21 +2015,39 @@ export async function searchHongKongLocations(
         : [];
 
   for (const p of parkPool) {
-    if (p.isCuratedSupplement || p.isStreetMeter) continue;
+    if (p.isStreetMeter || p.isToiletPoi) continue;
+    if (p.isCuratedSupplement && !p.isLandsdRegistry && !p.isEpdEvSite) continue;
     if (!Number.isFinite(p.latitude) || !Number.isFinite(p.longitude)) continue;
     const pNameNorm = normalizeSearchKey(p.name);
     const pAddrNorm = normalizeSearchKey(p.displayAddress);
-    if (pNameNorm.includes(qNorm) || (qNorm.length >= 3 && pAddrNorm.includes(qNorm))) {
+    const aliasHit =
+      Array.isArray(p.aliases) &&
+      p.aliases.some((a) => normalizeSearchKey(a).includes(qNorm));
+    if (
+      pNameNorm.includes(qNorm) ||
+      aliasHit ||
+      (qNorm.length >= 3 && pAddrNorm.includes(qNorm))
+    ) {
+      const isSecondaryPoi = Boolean(p.isLandsdRegistry || p.isEpdEvSite);
       candidates.push({
         name: p.name,
-        aliases: [],
-        displayName: p.displayAddress || p.district || '政府即時空位停車場',
+        aliases: p.aliases || [],
+        displayName:
+          p.displayAddress ||
+          p.district ||
+          (p.isEpdEvSite ? '公眾電動車充電車場' : '政府即時空位停車場'),
         district: p.district || '',
-        tag: '即時車場',
+        tag: p.isEpdEvSite ? 'EV充電場' : p.isLandsdRegistry ? '登記車場' : '即時車場',
         lat: p.latitude,
         lon: p.longitude,
-        source: 'gov_carpark',
-        basePriority: pNameNorm.includes(qNorm) ? 150 : 95
+        source: isSecondaryPoi ? 'local_registry' : 'gov_carpark',
+        basePriority: isSecondaryPoi
+          ? pNameNorm.includes(qNorm) || aliasHit
+            ? 122
+            : 80
+          : pNameNorm.includes(qNorm)
+            ? 150
+            : 95
       });
     }
   }
@@ -1972,11 +2062,12 @@ export async function searchHongKongLocations(
     });
   }
 
-  // 3. 並行查詢香港地政總署 GeoInfo Map + 政府 ALS 地址庫 + OSM Nominatim
-  const [landsSettled, alsSettled, nomSettled] = await Promise.allSettled([
+  // 3. 並行查詢香港地政總署 GeoInfo Map + 政府 ALS 地址庫 + OSM Nominatim + Photon 模糊商戶地標
+  const [landsSettled, alsSettled, nomSettled, photonSettled] = await Promise.allSettled([
     queryLandsDeptLocations(cleanQuery),
     queryOgdcAlsLocations(cleanQuery),
-    queryNominatimLocations(cleanQuery)
+    queryNominatimLocations(cleanQuery),
+    queryPhotonLocations(cleanQuery)
   ]);
 
   if (landsSettled.status === 'fulfilled') {
@@ -1987,6 +2078,9 @@ export async function searchHongKongLocations(
   }
   if (nomSettled.status === 'fulfilled') {
     candidates.push(...nomSettled.value);
+  }
+  if (photonSettled.status === 'fulfilled') {
+    candidates.push(...photonSettled.value);
   }
 
   // 4. 相關度評分、排序及空間同名去重

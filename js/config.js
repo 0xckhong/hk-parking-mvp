@@ -13,6 +13,9 @@ export const TD_SPECIAL_TRAFFIC_XML_URL =
 export const NOMINATIM_SEARCH_URL =
   'https://nominatim.openstreetmap.org/search';
 
+export const PHOTON_SEARCH_URL =
+  'https://photon.komoot.io/api/';
+
 export const HK_GEODATA_SEARCH_URL =
   'https://www.map.gov.hk/gs/api/v1.0.0/locationSearch';
 

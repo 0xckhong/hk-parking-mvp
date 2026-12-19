@@ -495,13 +495,18 @@ button.skin-seg-idle[type] {
 }
 
 .leaflet-container {
-  background: #0b101b !important;
+  background: #e9eef5 !important;
   font-family: var(--skin-font-body) !important;
 }
 
-/* 夜視圖模式：只對港府繁體中文底圖做車機夜視濾鏡，保留所有繁中大廈街名且零第三方水印，標記與氣泡顏色完全不受影響 */
-#parkingMapCanvas[data-map-style="dark"] .leaflet-tile-pane {
-  filter: invert(0.92) hue-rotate(185deg) brightness(0.88) contrast(1.08) saturate(0.82);
+#parkingMapCanvas[data-map-style="dark"].leaflet-container,
+#parkingMapCanvas[data-map-style="dark"] .leaflet-container {
+  background: #0d1320 !important;
+}
+
+/* 夜視圖模式：採用原生深色 CARTO Dark Matter @2x 底圖，僅將港府繁體中文路名圖層反白提亮，畫面超銳利且零偏色 */
+.hk-dark-label-layer {
+  filter: invert(1) brightness(1.22) contrast(1.15);
 }
 
 .leaflet-container img.leaflet-tile,

@@ -24,7 +24,7 @@ import {
 import { evaluateCarparkDifficulty } from './difficultyData.js';
 
 const MAP_OPEN_STORAGE_KEY = 'hk_parking_map_open_v1';
-const MAP_STYLE_STORAGE_KEY = 'hk_parking_map_style_v1';
+const MAP_STYLE_STORAGE_KEY = 'hk_parking_map_style_v2';
 const MAP_TALL_STORAGE_KEY = 'hk_parking_map_tall_v1';
 const MAP_LABEL_MODE_STORAGE_KEY = 'hk_parking_map_label_mode_v1';
 
@@ -41,7 +41,7 @@ const markerByParkId = new Map();
 let currentMapState = {
   isOpen: true,
   isTall: loadBoolPref(MAP_TALL_STORAGE_KEY, false),
-  mapStyle: loadStylePref(), // 'hk_official' | 'dark'
+  mapStyle: loadStylePref(), // 'modern_light' | 'dark' | 'hk_official'
   labelMode: loadLabelModePref(), // 'vacancy' | 'rate'
   activeCategory: 'all',
   arrivalMode: 'now',
@@ -87,11 +87,13 @@ function saveBoolPref(key, val) {
 function loadStylePref() {
   try {
     const saved = localStorage.getItem(MAP_STYLE_STORAGE_KEY);
-    if (saved === 'hk_official' || saved === 'dark') return saved;
+    if (saved === 'modern_light' || saved === 'dark' || saved === 'hk_official') {
+      return saved;
+    }
   } catch {
     // Ignore
   }
-  return 'dark';
+  return 'modern_light';
 }
 
 function loadLabelModePref() {
@@ -120,25 +122,80 @@ function radiusKmToZoom(radiusKm) {
   return 13;
 }
 
+let appliedTileStyleId = null;
+
 function applyTileLayers(styleId) {
   if (!mapInstance || typeof window.L === 'undefined') return;
   const L = window.L;
+  const resolvedStyle =
+    styleId === 'dark' || styleId === 'hk_official' ? styleId : 'modern_light';
 
   if (!baseLayerGroup) {
     baseLayerGroup = L.layerGroup().addTo(mapInstance);
-    // 香港地政總署官方 WGS-84 地圖底圖 + 繁體中文地標路名圖層（免 API Key・零水印・最高 Zoom 20）
-    L.tileLayer('https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/{z}/{x}/{y}.png', {
-      maxZoom: 20,
-      attribution: '&copy; 香港地政總署 GeoData Store'
-    }).addTo(baseLayerGroup);
-    L.tileLayer('https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png', {
-      maxZoom: 20
-    }).addTo(baseLayerGroup);
+  }
+
+  if (appliedTileStyleId !== resolvedStyle) {
+    baseLayerGroup.clearLayers();
+    appliedTileStyleId = resolvedStyle;
+
+    if (resolvedStyle === 'modern_light') {
+      // 現代清晰淺色底圖：CARTO Voyager @2x Retina 無字底圖 + 香港地政總署官方繁體中文路名地標圖層（WGS-84 零偏移）
+      L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png',
+        {
+          subdomains: 'abcd',
+          maxNativeZoom: 19,
+          maxZoom: 20,
+          attribution: '&copy; CARTO &copy; OpenStreetMap &copy; 香港地政總署'
+        }
+      ).addTo(baseLayerGroup);
+      L.tileLayer(
+        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png',
+        {
+          maxZoom: 20,
+          opacity: 0.96
+        }
+      ).addTo(baseLayerGroup);
+    } else if (resolvedStyle === 'dark') {
+      // 真深色車機夜視圖：CARTO Dark Matter @2x Retina 無字底圖 + 反白清晰香港繁體中文路名圖層
+      L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',
+        {
+          subdomains: 'abcd',
+          maxNativeZoom: 19,
+          maxZoom: 20,
+          attribution: '&copy; CARTO &copy; OpenStreetMap &copy; 香港地政總署'
+        }
+      ).addTo(baseLayerGroup);
+      L.tileLayer(
+        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png',
+        {
+          maxZoom: 20,
+          opacity: 0.92,
+          className: 'hk-dark-label-layer'
+        }
+      ).addTo(baseLayerGroup);
+    } else {
+      // 🇭🇰 港府官方詳細街道圖（含精細樓宇輪廓及地段標示）
+      L.tileLayer(
+        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/wgs84/{z}/{x}/{y}.png',
+        {
+          maxZoom: 20,
+          attribution: '&copy; 香港地政總署 GeoData Store'
+        }
+      ).addTo(baseLayerGroup);
+      L.tileLayer(
+        'https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/wgs84/{z}/{x}/{y}.png',
+        {
+          maxZoom: 20
+        }
+      ).addTo(baseLayerGroup);
+    }
   }
 
   const canvasEl = document.getElementById('parkingMapCanvas');
   if (canvasEl) {
-    canvasEl.setAttribute('data-map-style', styleId);
+    canvasEl.setAttribute('data-map-style', resolvedStyle);
   }
 }
 
@@ -925,8 +982,13 @@ function syncToolbarButtonsUi() {
       : 'clamp(360px, 52dvh, 480px)';
   }
   if (styleBtn) {
-    styleBtn.textContent =
-      currentMapState.mapStyle === 'hk_official' ? '🌙 夜視圖' : '🇭🇰 街道圖';
+    const labelByStyle = {
+      modern_light: '✨ 清晰圖',
+      dark: '🌙 夜視圖',
+      hk_official: '🇭🇰 港府圖'
+    };
+    styleBtn.textContent = labelByStyle[currentMapState.mapStyle] || '✨ 清晰圖';
+    styleBtn.title = '點擊循環切換：清晰圖 → 夜視圖 → 港府圖';
   }
   if (expandBtn) {
     expandBtn.textContent = currentMapState.isTall ? '⤡ 標準' : '⤢ 加大';
@@ -1119,9 +1181,10 @@ export function initParkingMap({ destination, radiusKm, onSelectDestination, onS
 
   const styleBtn = document.getElementById('mapStyleBtn');
   if (styleBtn) {
+    const styleCycle = ['modern_light', 'dark', 'hk_official'];
     styleBtn.addEventListener('click', () => {
-      currentMapState.mapStyle =
-        currentMapState.mapStyle === 'hk_official' ? 'dark' : 'hk_official';
+      const idx = styleCycle.indexOf(currentMapState.mapStyle);
+      currentMapState.mapStyle = styleCycle[(idx + 1) % styleCycle.length];
       try {
         localStorage.setItem(MAP_STYLE_STORAGE_KEY, currentMapState.mapStyle);
       } catch {
@@ -1335,7 +1398,7 @@ export function invalidateParkingMapSize() {
 }
 
 export function setParkingMapTileStyle(styleId) {
-  if (styleId !== 'hk_official' && styleId !== 'dark') return;
+  if (styleId !== 'modern_light' && styleId !== 'hk_official' && styleId !== 'dark') return;
   currentMapState.mapStyle = styleId;
   try {
     localStorage.setItem(MAP_STYLE_STORAGE_KEY, styleId);
