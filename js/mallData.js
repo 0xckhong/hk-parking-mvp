@@ -491,20 +491,6 @@ export const CURATED_HK_MALL_CARPARKS = [
     privilegeText: 'S+ REWARDS 會員一至五滿 $200 免 1 小時 / $300 免 2 小時；週末滿 $300 免 1 小時'
   },
   {
-    parkId: 'mall-mcp',
-    name: '新都城中心 MCP 停車場（二及三期）',
-    mtrStation: '寶琳站',
-    aliases: ['新都城中心', '新都城', 'MCP', '寶琳站'],
-    totalSpaces: 900,
-    district: '西貢區',
-    displayAddress: '新界將軍澳欣景路8號（寶琳站旁）',
-    latitude: 22.3230,
-    longitude: 114.2577,
-    heightLimit: 2.0,
-    hourlyRateText: '一至五 $25/hr｜六日及假期 $29/hr（18:00後第三小時起 $10/hr）',
-    privilegeText: '電子消費滿 $200 免 1 小時 / 滿 $400 免 2 小時（憑戲票額外 +1 小時）'
-  },
-  {
     parkId: 'mall-the-lohas',
     name: 'The LOHAS 康城停車場',
     mtrStation: '康城站',
