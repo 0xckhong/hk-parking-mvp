@@ -22,7 +22,9 @@ import {
   saveCustomDifficulty,
   saveLocalSupabaseConfig,
   loadVehicleProfile,
-  saveVehicleProfile
+  saveVehicleProfile,
+  loadOnlyWithVacancy,
+  saveOnlyWithVacancy
 } from './storage.js';
 import {
   filterAndSortCarparks,
@@ -105,6 +107,7 @@ const state = {
   venueType: 'all', // 'all' | 'carpark' | 'meter'
   activeTab: 'map', // 'home' | 'map' | 'ai' | 'alerts' | 'settings'
   activeCategory: 'all', // 'all' | 'carpark' | 'meter' | 'perk' | 'ev' | 'night' | 'motorcycle' | 'toilet'
+  onlyWithVacancy: loadOnlyWithVacancy(),
   vehicleProfile: loadVehicleProfile(),
   perkSearchQuery: '',
   tdAlerts: [],
@@ -246,6 +249,7 @@ const els = {
   bottomTabNav: document.getElementById('bottomTabNav'),
   alertsNavBadge: document.getElementById('alertsNavBadge'),
   mapCategoryPills: document.getElementById('mapCategoryPills'),
+  mapVacancyOnlyBtn: document.getElementById('mapVacancyOnlyBtn'),
   homeDestTitle: document.getElementById('homeDestTitle'),
   homeJumpSearchBtn: document.getElementById('homeJumpSearchBtn'),
   homeVoiceAiHero: document.getElementById('homeVoiceAiHero'),
@@ -407,7 +411,7 @@ function renderSkinSwitcher() {
   }).join('');
 }
 
-function getActiveCandidatePool() {
+function getRawCategoryPool() {
   switch (state.activeCategory) {
     case 'carpark':
       return state.carparks;
@@ -436,6 +440,55 @@ function getActiveCandidatePool() {
     default:
       return [...state.carparks, ...state.streetMeters];
   }
+}
+
+function hasLiveVacancyData(park) {
+  if (!park) return false;
+  if (park.isToiletPoi) return true;
+  if (state.activeCategory === 'motorcycle') {
+    const mv = park.motorcycleInfo?.vacancyEval;
+    return Boolean(
+      mv &&
+      mv.vacancyType === 'A' &&
+      typeof mv.rawVacancy === 'number' &&
+      mv.rawVacancy >= 0
+    );
+  }
+  if (park.isLandsdRegistry || park.isEpdEvSite) return false;
+  const ve = park.vacancyEval;
+  if (ve) {
+    if (ve.vacancyType === 'A' && typeof ve.rawVacancy === 'number' && ve.rawVacancy >= 0) {
+      return true;
+    }
+    if (ve.vacancyType === 'B' && typeof ve.rawVacancy === 'number' && ve.rawVacancy >= 0) {
+      return true;
+    }
+  }
+  if (state.arrivalMode === 'scheduled') {
+    const pred =
+      state.predictionsMap.get(park.parkId) ||
+      (park.predictionParkId ? state.predictionsMap.get(park.predictionParkId) : null);
+    if (pred && pred.sampleCount >= 1) return true;
+  }
+  return false;
+}
+
+function getActiveCandidatePool() {
+  const rawPool = getRawCategoryPool();
+  if (!state.onlyWithVacancy || state.activeCategory === 'toilet') {
+    return rawPool;
+  }
+  return rawPool.filter(hasLiveVacancyData);
+}
+
+function renderVacancyOnlyBtnUi() {
+  if (!els.mapVacancyOnlyBtn) return;
+  const active = Boolean(state.onlyWithVacancy);
+  els.mapVacancyOnlyBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  els.mapVacancyOnlyBtn.className = `shrink-0 px-2 py-1 text-[11px] font-bold border transition whitespace-nowrap ${
+    active ? 'skin-seg-active' : 'skin-btn-secondary'
+  }`;
+  els.mapVacancyOnlyBtn.textContent = active ? '✅ 僅有空位' : '👁️ 僅有空位';
 }
 
 function updateHeaderSyncSummary() {
@@ -521,7 +574,11 @@ function renderDrawerStates() {
       state.arrivalMode === 'scheduled'
         ? ` · ${formatDayAndSlotLabel(state.etaDayOfWeek, state.etaHourSlot)}`
         : '';
-    els.activeFilterSummary.textContent = `${radiusLabel} · ${sortLabel}${etaPart}`;
+    const vacPart =
+      state.onlyWithVacancy && state.activeCategory !== 'toilet'
+        ? ' · 僅有空位'
+        : '';
+    els.activeFilterSummary.textContent = `${radiusLabel} · ${sortLabel}${etaPart}${vacPart}`;
   }
 }
 
@@ -536,6 +593,7 @@ function selectSkin(skinId) {
   }
   renderSkinSwitcher();
   renderMapCategoryPills();
+  renderVacancyOnlyBtnUi();
   renderVehicleProfileTabs();
   renderFavorites();
   renderHkIslandZoneChips();
@@ -1805,6 +1863,12 @@ function renderCarparkCards() {
         ? `${carparkCount} 個停車場`
         : `${carparkCount} 個車場 + ${meterCount} 組路邊咪錶`);
 
+  const rawPoolCount = getRawCategoryPool().length;
+  const hiddenNoVacCount =
+    state.onlyWithVacancy && state.activeCategory !== 'toilet'
+      ? Math.max(0, rawPoolCount - pool.length)
+      : 0;
+
   els.resultSummaryText.textContent = `${radiusLabel}內找到 ${countSummary}${modeHint}`;
   state.lastCountSummary = countSummary;
   state.lastTotalCount = ranked.length;
@@ -1855,6 +1919,10 @@ function renderCarparkCards() {
           if (isMeterFetchEmpty) {
             els.mapExpandRadiusBtn.textContent = '重新載入錶位';
             els.mapExpandRadiusBtn.dataset.nextRadius = 'retry_meters';
+            els.mapExpandRadiusBtn.classList.remove('hidden');
+          } else if (state.onlyWithVacancy && hiddenNoVacCount > 0 && !nextRadius) {
+            els.mapExpandRadiusBtn.textContent = '顯示全部場地';
+            els.mapExpandRadiusBtn.dataset.nextRadius = 'show_all_carparks';
             els.mapExpandRadiusBtn.classList.remove('hidden');
           } else if (nextRadius) {
             els.mapExpandRadiusBtn.textContent = `擴大至 ${nextRadius.label}`;
@@ -2738,6 +2806,12 @@ function bindEvents() {
         refreshNearbyStreetMeters({ forceRefresh: true });
         return;
       }
+      if (els.mapExpandRadiusBtn.dataset.nextRadius === 'show_all_carparks') {
+        state.onlyWithVacancy = saveOnlyWithVacancy(false);
+        renderVacancyOnlyBtnUi();
+        renderCarparkCards();
+        return;
+      }
       const nextKm = Number(els.mapExpandRadiusBtn.dataset.nextRadius);
       if (!Number.isFinite(nextKm)) return;
       state.radiusKm = nextKm;
@@ -2916,6 +2990,22 @@ function bindEvents() {
   }
 
   // 地圖 8 大分類膠囊切換
+  if (els.mapVacancyOnlyBtn) {
+    els.mapVacancyOnlyBtn.addEventListener('click', () => {
+      state.onlyWithVacancy = saveOnlyWithVacancy(!state.onlyWithVacancy);
+      renderVacancyOnlyBtnUi();
+      renderCarparkCards();
+      if (state.onlyWithVacancy) {
+        const rawCnt = getRawCategoryPool().length;
+        const keptCnt = getActiveCandidatePool().length;
+        const hiddenCnt = Math.max(0, rawCnt - keptCnt);
+        showFeedback(`已篩走 ${hiddenCnt} 個無即時空位資料嘅場地，地圖更清晰。`);
+      } else {
+        showFeedback('已恢復顯示全部停車場（包括無即時空位資料嘅登記場／商場）。');
+      }
+    });
+  }
+
   if (els.mapCategoryPills) {
     els.mapCategoryPills.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-map-cat]');
@@ -3284,6 +3374,7 @@ function initApp() {
   const bootSkin = applySkinToDocument(state.activeSkinId);
   renderSkinSwitcher();
   renderMapCategoryPills();
+  renderVacancyOnlyBtnUi();
   renderVehicleProfileTabs();
   renderActiveDestination();
   renderFavorites();

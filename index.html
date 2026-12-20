@@ -306,14 +306,20 @@
       <!-- C. 主角互動地圖搜尋與分層聚類／即時空位／時租面板 -->
       <section id="mapPanel" class="skin-panel overflow-hidden map-panel-stack">
         <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-xs" style="border-bottom: 1px var(--skin-divider-style) var(--skin-panel-border)">
-          <div class="min-w-0 flex items-center gap-1.5 text-slate-300">
-            <span class="shrink-0">🗺️</span>
-            <span id="mapToolbarHint" class="truncate text-[11px]">拖動地圖可「在此區域搵位」，點圓圈數字逐級放大</span>
+          <div class="min-w-0 flex items-center gap-1.5">
+            <button
+              id="mapVacancyOnlyBtn"
+              type="button"
+              aria-pressed="false"
+              class="skin-btn-secondary shrink-0 px-2 py-1 text-[11px] font-bold border transition whitespace-nowrap"
+              title="篩走沒有即時空位資料嘅靜態／登記車場，令地圖更簡潔"
+            >👁️ 僅有空位</button>
+            <span id="mapToolbarHint" class="hidden sm:inline truncate text-[11px] text-slate-300">拖動地圖可「在此區域搵位」，點圓圈數字逐級放大</span>
           </div>
           <div class="shrink-0 flex items-center gap-1">
-            <button id="mapTapPickBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">📍 選點</button>
-            <button id="mapStyleBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">✨ 清晰圖</button>
-            <button id="mapExpandBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">⤢ 加大</button>
+            <button id="mapTapPickBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold whitespace-nowrap">📍 選點</button>
+            <button id="mapStyleBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold whitespace-nowrap">✨ 清晰圖</button>
+            <button id="mapExpandBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold whitespace-nowrap">⤢ 加大</button>
           </div>
         </div>
 

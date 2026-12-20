@@ -6,6 +6,25 @@ const CUSTOM_FEE_NOTES_KEY = 'hk_parking_custom_fee_notes_v1';
 const CUSTOM_DIFFICULTY_KEY = 'hk_parking_custom_difficulty_v1';
 const SUPABASE_LOCAL_CFG_KEY = 'hk_parking_supabase_anon_cfg_v1';
 const VEHICLE_PROFILE_KEY = 'hk_parking_vehicle_profile_v1';
+const ONLY_WITH_VACANCY_KEY = 'hk_parking_only_with_vacancy_v1';
+
+export function loadOnlyWithVacancy() {
+  try {
+    return localStorage.getItem(ONLY_WITH_VACANCY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveOnlyWithVacancy(enabled) {
+  const val = Boolean(enabled);
+  try {
+    localStorage.setItem(ONLY_WITH_VACANCY_KEY, val ? '1' : '0');
+  } catch {
+    // Ignore
+  }
+  return val;
+}
 
 export function loadVehicleProfile() {
   try {
