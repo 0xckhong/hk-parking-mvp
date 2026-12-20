@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hk-parking-shell-v57';
+const CACHE_NAME = 'hk-parking-shell-v58';
 const APP_SHELL = [
   './',
   './index.html',
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (event) => {
     url.hostname.includes('unpkg.com') ||
     url.hostname.includes('openstreetmap.org') ||
     url.hostname.includes('openstreetmap.de') ||
-    url.hostname.includes('cartocdn.com') ||
+    url.hostname.includes('arcgisonline.com') ||
     url.hostname.includes('photon.komoot.io') ||
     url.hostname.includes('overpass-api.de') ||
     url.hostname.includes('kumi.systems') ||

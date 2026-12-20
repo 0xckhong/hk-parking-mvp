@@ -139,14 +139,13 @@ function applyTileLayers(styleId) {
     appliedTileStyleId = resolvedStyle;
 
     if (resolvedStyle === 'modern_light') {
-      // 現代清晰淺色底圖：CARTO Voyager @2x Retina 無字底圖 + 香港地政總署官方繁體中文路名地標圖層（WGS-84 零偏移）
+      // 現代極簡淺色底圖：Esri World Light Gray（免 Key 零水印、Apple Maps 級簡潔建築街道）+ 香港地政總署官方繁體中文地標圖層（WGS-84 零偏移）
       L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png',
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
         {
-          subdomains: 'abcd',
-          maxNativeZoom: 19,
+          maxNativeZoom: 16,
           maxZoom: 20,
-          attribution: '&copy; CARTO &copy; OpenStreetMap &copy; 香港地政總署'
+          attribution: '&copy; Esri &copy; 香港地政總署'
         }
       ).addTo(baseLayerGroup);
       L.tileLayer(
@@ -157,14 +156,13 @@ function applyTileLayers(styleId) {
         }
       ).addTo(baseLayerGroup);
     } else if (resolvedStyle === 'dark') {
-      // 真深色車機夜視圖：CARTO Dark Matter @2x Retina 無字底圖 + 反白清晰香港繁體中文路名圖層
+      // 真深色車機夜視圖：Esri World Dark Gray（免 Key 零水印、原生深炭灰街道）+ 反白清晰香港繁體中文地標圖層
       L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
         {
-          subdomains: 'abcd',
-          maxNativeZoom: 19,
+          maxNativeZoom: 16,
           maxZoom: 20,
-          attribution: '&copy; CARTO &copy; OpenStreetMap &copy; 香港地政總署'
+          attribution: '&copy; Esri &copy; 香港地政總署'
         }
       ).addTo(baseLayerGroup);
       L.tileLayer(
