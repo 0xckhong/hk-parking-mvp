@@ -260,13 +260,44 @@
   color: #334155;
   background: #f1f5f9;
 }
+[data-skin="daylight"] .text-emerald-200,
 [data-skin="daylight"] .text-emerald-300,
 [data-skin="daylight"] .text-emerald-400 { color: #047857 !important; }
+[data-skin="daylight"] .text-sky-200,
 [data-skin="daylight"] .text-sky-300,
 [data-skin="daylight"] .text-sky-400 { color: #0369a1 !important; }
+[data-skin="daylight"] .text-teal-200,
 [data-skin="daylight"] .text-teal-300 { color: #0f766e !important; }
+[data-skin="daylight"] .text-amber-100,
+[data-skin="daylight"] .text-amber-200,
+[data-skin="daylight"] .text-amber-200\/95,
+[data-skin="daylight"] .text-amber-200\/90,
 [data-skin="daylight"] .text-amber-300,
-[data-skin="daylight"] .text-amber-400 { color: #b45309 !important; }
+[data-skin="daylight"] .text-amber-400,
+[data-skin="daylight"] .text-amber-400\/80,
+[data-skin="daylight"] .text-yellow-200,
+[data-skin="daylight"] .text-yellow-300,
+[data-skin="daylight"] .text-yellow-400 { color: #92400e !important; }
+[data-skin="daylight"] .hover\:text-amber-200:hover,
+[data-skin="daylight"] .hover\:text-amber-300:hover { color: #78350f !important; }
+[data-skin="daylight"] .bg-amber-950\/40,
+[data-skin="daylight"] .bg-amber-950\/45,
+[data-skin="daylight"] .bg-amber-950\/50,
+[data-skin="daylight"] .bg-amber-500\/15,
+[data-skin="daylight"] .bg-amber-500\/20,
+[data-skin="daylight"] .bg-amber-400\/15 {
+  background-color: #fffbeb !important;
+  border-color: #fcd34d !important;
+}
+[data-skin="daylight"] .bg-emerald-950\/45 {
+  background-color: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+}
+[data-skin="daylight"] .bg-rose-950\/50,
+[data-skin="daylight"] .bg-rose-950\/70 {
+  background-color: #fff1f2 !important;
+  border-color: #fda4af !important;
+}
 [data-skin="daylight"] .text-rose-200,
 [data-skin="daylight"] .text-rose-300,
 [data-skin="daylight"] .text-rose-400 { color: #be123c !important; }
@@ -771,7 +802,7 @@ button.map-mode-pill__btn.is-active[type] {
   color: #fff7ed;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
 }
-html[data-skin="daylight-clean"] .event-surge-banner {
+[data-skin="daylight"] .event-surge-banner {
   background: linear-gradient(135deg, #fff7ed 0%, #fdf2f8 100%);
   border-color: #fb923c;
   color: #431407;
@@ -791,7 +822,7 @@ html[data-skin="daylight-clean"] .event-surge-banner {
 .event-escape-chip:active {
   transform: scale(0.96);
 }
-html[data-skin="daylight-clean"] .event-escape-chip {
+[data-skin="daylight"] .event-escape-chip {
   background: #ffffff;
   color: #c2410c;
   border-color: #fdba74;
