@@ -642,6 +642,12 @@ button.map-mode-pill__btn.is-active[type] {
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
+.hk-cluster::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
+}
 
 .hk-cluster:hover {
   transform: translate(-50%, -50%) scale(1.08);
@@ -657,6 +663,7 @@ button.map-mode-pill__btn.is-active[type] {
 
 /* 中等縮放獨立單點精簡圓章 (zoom 14-15) */
 .hk-pin-dot {
+  position: relative;
   width: 26px;
   height: 26px;
   border-radius: 999px;
@@ -673,6 +680,13 @@ button.map-mode-pill__btn.is-active[type] {
   cursor: pointer;
   transition: transform 0.12s ease;
 }
+/* 隱形 44×44px Apple 標準觸控墊：視覺保持簡潔，但手指點擊容錯率大幅提升 */
+.hk-pin-dot::before {
+  content: '';
+  position: absolute;
+  inset: -11px;
+  border-radius: 999px;
+}
 .hk-pin-dot:hover {
   transform: translate(-50%, -50%) scale(1.1);
 }
@@ -683,6 +697,7 @@ button.map-mode-pill__btn.is-active[type] {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  padding: 6px 8px;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
@@ -742,6 +757,44 @@ button.map-mode-pill__btn.is-active[type] {
 }
 .hk-alert-pin--road {
   background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+}
+.hk-alert-pin--event {
+  background: linear-gradient(135deg, #9333ea 0%, #c026d3 100%);
+  box-shadow: 0 0 0 3px rgba(192, 38, 211, 0.32), 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+/* 大型活動／異常爆場預警橫額 */
+.event-surge-banner {
+  border-radius: var(--skin-radius-card);
+  border: 1.5px solid rgba(249, 115, 22, 0.55);
+  background: linear-gradient(135deg, rgba(124, 45, 18, 0.92) 0%, rgba(88, 28, 135, 0.88) 100%);
+  color: #fff7ed;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+html[data-skin="daylight-clean"] .event-surge-banner {
+  background: linear-gradient(135deg, #fff7ed 0%, #fdf2f8 100%);
+  border-color: #fb923c;
+  color: #431407;
+  box-shadow: 0 6px 18px rgba(234, 88, 12, 0.14);
+}
+.event-escape-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.event-escape-chip:active {
+  transform: scale(0.96);
+}
+html[data-skin="daylight-clean"] .event-escape-chip {
+  background: #ffffff;
+  color: #c2410c;
+  border-color: #fdba74;
 }
 
 .hk-pin-circle {

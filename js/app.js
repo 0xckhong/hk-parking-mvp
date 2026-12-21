@@ -84,6 +84,11 @@ import {
   buildWhatsAppAlertShareUrl
 } from './alerts.js';
 import {
+  fetchVenueEventsSchedule,
+  evaluateEventSurgeForDestination,
+  getActiveEventVenueMapPins
+} from './eventAlerts.js';
+import {
   toggleCantoneseVoiceInput,
   stopCantoneseVoiceInput,
   speakCantoneseText,
@@ -112,6 +117,9 @@ const state = {
   perkSearchQuery: '',
   tdAlerts: [],
   driverAlerts: loadDriverAlerts(),
+  scheduleEvents: [],
+  activeEventAlert: null,
+  dismissedEventKey: '',
   alertsLoading: false,
   alertFilter: 'all',
   voiceTriggeredSpeak: false,
@@ -250,6 +258,7 @@ const els = {
   alertsNavBadge: document.getElementById('alertsNavBadge'),
   mapCategoryPills: document.getElementById('mapCategoryPills'),
   mapVacancyOnlyBtn: document.getElementById('mapVacancyOnlyBtn'),
+  eventSurgeBanner: document.getElementById('eventSurgeBanner'),
   homeDestTitle: document.getElementById('homeDestTitle'),
   homeJumpSearchBtn: document.getElementById('homeJumpSearchBtn'),
   homeVoiceAiHero: document.getElementById('homeVoiceAiHero'),
@@ -841,13 +850,95 @@ function getCombinedAlerts() {
   return [...state.driverAlerts, ...state.tdAlerts];
 }
 
+function renderEventSurgeBanner() {
+  if (!els.eventSurgeBanner) return;
+  const alert = evaluateEventSurgeForDestination({
+    destination: state.destination,
+    carparks: state.carparks,
+    tdAlerts: state.tdAlerts,
+    predictionsMap: state.predictionsMap,
+    scheduleEvents: state.scheduleEvents,
+    arrivalMode: state.arrivalMode,
+    etaDayOfWeek: state.etaDayOfWeek,
+    etaHourSlot: state.etaHourSlot
+  });
+  state.activeEventAlert = alert;
+
+  const dismissToken = alert
+    ? `${alert.venueKey}:${state.destination.lat.toFixed(3)},${state.destination.lon.toFixed(3)}`
+    : '';
+  if (!alert || state.dismissedEventKey === dismissToken) {
+    els.eventSurgeBanner.classList.add('hidden');
+    els.eventSurgeBanner.innerHTML = '';
+    return;
+  }
+
+  const badgesHtml = (alert.badges || [])
+    .map(
+      (b) =>
+        `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/25 border border-amber-300/40">${escapeHtml(b)}</span>`
+    )
+    .join('');
+
+  const reasonsHtml = (alert.reasons || [])
+    .slice(0, 2)
+    .map((r) => `<div class="text-[11px] leading-snug opacity-95">${escapeHtml(r)}</div>`)
+    .join('');
+
+  const escapeBtnsHtml = (alert.escapeOptions || [])
+    .map(
+      (opt, idx) => `
+        <button
+          type="button"
+          data-event-escape-idx="${idx}"
+          class="event-escape-chip"
+        >🛡️ ${escapeHtml(opt.label)}</button>
+      `
+    )
+    .join('');
+
+  els.eventSurgeBanner.innerHTML = `
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0 space-y-1">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-xs font-black tracking-tight">🎤 ${escapeHtml(alert.headline)}</span>
+          ${badgesHtml}
+        </div>
+        ${reasonsHtml}
+        <div class="text-[11px] opacity-85 leading-snug">${escapeHtml(alert.tip)}</div>
+      </div>
+      <button
+        type="button"
+        data-dismiss-event-banner="${escapeHtml(dismissToken)}"
+        class="shrink-0 px-1.5 py-0.5 rounded text-xs font-bold opacity-80 hover:opacity-100"
+        aria-label="收起活動爆場提示"
+      >✕</button>
+    </div>
+    ${
+      escapeBtnsHtml
+        ? `<div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+             <span class="text-[10px] font-bold opacity-80 shrink-0">一鍵避塞：</span>
+             ${escapeBtnsHtml}
+           </div>`
+        : ''
+    }
+  `;
+  els.eventSurgeBanner.classList.remove('hidden');
+}
+
 function syncAlertsBadgeAndMapPins() {
   const combined = getCombinedAlerts();
-  const activeMapAlerts = getActiveMapAlerts(combined);
+  const eventMapPins = getActiveEventVenueMapPins({
+    carparks: state.carparks,
+    tdAlerts: state.tdAlerts,
+    predictionsMap: state.predictionsMap,
+    scheduleEvents: state.scheduleEvents
+  });
+  const activeMapAlerts = [...eventMapPins, ...getActiveMapAlerts(combined)];
   updateMapAlertMarkers(activeMapAlerts);
 
   if (els.alertsNavBadge) {
-    const count = combined.length;
+    const count = combined.length + eventMapPins.length;
     els.alertsNavBadge.textContent = count > 9 ? '9+' : String(count);
     els.alertsNavBadge.classList.toggle('hidden', count === 0);
   }
@@ -858,10 +949,15 @@ async function refreshTrafficAndDriverAlerts({ force = false } = {}) {
   state.alertsLoading = true;
   if (state.activeTab === 'alerts') renderAlertsTab();
 
-  const tdList = await fetchTdSpecialTrafficNews({ force });
+  const [tdList, schedList] = await Promise.all([
+    fetchTdSpecialTrafficNews({ force }),
+    fetchVenueEventsSchedule({ force })
+  ]);
   state.tdAlerts = tdList;
+  state.scheduleEvents = schedList;
   state.alertsLoading = false;
   syncAlertsBadgeAndMapPins();
+  renderEventSurgeBanner();
   if (state.activeTab === 'alerts') renderAlertsTab();
 }
 
@@ -1688,7 +1784,8 @@ async function runAiStrategyAnalysis(customQuestion = undefined) {
     destination: state.destination.label,
     arrivalLabel,
     rankedCarparks: ranked,
-    question: state.aiQuestion
+    question: state.aiQuestion,
+    eventAlert: state.activeEventAlert
   });
 
   state.aiLoading = false;
@@ -1874,6 +1971,8 @@ function renderCarparkCards() {
   state.lastTotalCount = ranked.length;
   renderListToggleUi();
   renderDrawerStates();
+  renderEventSurgeBanner();
+  syncAlertsBadgeAndMapPins();
 
   // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶／公廁／骨位標記
   updateParkingMapMarkers({
@@ -2986,6 +3085,34 @@ function bindEvents() {
       const btn = e.target.closest('[data-switch-tab]');
       if (!btn) return;
       switchAppTab(btn.getAttribute('data-switch-tab'));
+    });
+  }
+
+  if (els.eventSurgeBanner) {
+    els.eventSurgeBanner.addEventListener('click', (e) => {
+      const dismissBtn = e.target.closest('[data-dismiss-event-banner]');
+      if (dismissBtn) {
+        state.dismissedEventKey = dismissBtn.getAttribute('data-dismiss-event-banner') || '';
+        els.eventSurgeBanner.classList.add('hidden');
+        return;
+      }
+      const escBtn = e.target.closest('[data-event-escape-idx]');
+      if (escBtn && state.activeEventAlert?.escapeOptions) {
+        const idx = Number(escBtn.getAttribute('data-event-escape-idx'));
+        const opt = state.activeEventAlert.escapeOptions[idx];
+        if (opt && Number.isFinite(opt.lat) && Number.isFinite(opt.lon)) {
+          setDestination(
+            {
+              label: opt.destLabel || opt.label,
+              lat: opt.lat,
+              lon: opt.lon,
+              source: 'event_escape'
+            },
+            true
+          );
+          showFeedback(`🛡️ 已切換至避塞替補區「${opt.destLabel || opt.label}」搵空位！`);
+        }
+      }
     });
   }
 

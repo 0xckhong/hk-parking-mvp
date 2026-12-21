@@ -37,6 +37,8 @@ let radiusCircle = null;
 let tapPreviewPopup = null;
 
 const markerByParkId = new Map();
+let renderedInteractiveTargets = [];
+let lastPopupClosedAtMs = 0;
 
 let currentMapState = {
   isOpen: true,
@@ -814,6 +816,7 @@ function renderViewportClustersAndMarkers() {
   const L = window.L;
   markersLayerGroup.clearLayers();
   markerByParkId.clear();
+  renderedInteractiveTargets = [];
 
   const zoom = mapInstance.getZoom();
   const { clusters, strictVisibleCount } = clusterVisibleItems(
@@ -851,7 +854,7 @@ function renderViewportClustersAndMarkers() {
         zIndexOffset: 500 + Math.min(400, count)
       });
 
-      clusterMarker.on('click', () => {
+      const activateCluster = () => {
         if (!mapInstance) return;
         const curZoom = mapInstance.getZoom();
         if (count === 1) {
@@ -875,6 +878,13 @@ function renderViewportClustersAndMarkers() {
           Math.max(curZoom + 1, Math.min(curZoom + 2, boundsZoom))
         );
         mapInstance.setView(bounds.getCenter(), targetZoom, { animate: true });
+      };
+
+      clusterMarker.on('click', activateCluster);
+      renderedInteractiveTargets.push({
+        lat: cluster.latLng.lat,
+        lon: cluster.latLng.lng,
+        activate: activateCluster
       });
 
       clusterMarker.addTo(markersLayerGroup);
@@ -956,6 +966,11 @@ function renderViewportClustersAndMarkers() {
 
     marker.addTo(markersLayerGroup);
     markerByParkId.set(park.parkId, marker);
+    renderedInteractiveTargets.push({
+      lat: park.latitude,
+      lon: park.longitude,
+      activate: () => marker.openPopup()
+    });
   }
 }
 
@@ -1000,7 +1015,7 @@ function syncToolbarButtonsUi() {
   if (hintText) {
     hintText.textContent = currentMapState.tapPickMode
       ? '請直接點擊地圖上任何街口／大廈設為目的地'
-      : '拖動地圖可「在此區域搵位」，或點擊標記睇即時吉位';
+      : '點標記睇即時吉位 · 長按地圖或按「選點」自訂目的地';
   }
 }
 
@@ -1045,6 +1060,7 @@ function ensureMapInstance() {
   });
 
   mapInstance.on('popupclose', () => {
+    lastPopupClosedAtMs = Date.now();
     updateSearchAreaButtonVisibility();
     if (currentMapState.pendingViewportRefresh) {
       currentMapState.pendingViewportRefresh = false;
@@ -1052,18 +1068,9 @@ function ensureMapInstance() {
     }
   });
 
-  // 點擊地圖空白處：若開啟咗「點圖選點」即刻切換目的地；否則彈出輕量「🎯 設此處為目的地搵位」確認氣泡
-  mapInstance.on('click', (e) => {
-    const { lat, lng } = e.latlng || {};
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-    if (currentMapState.tapPickMode) {
-      currentMapState.tapPickMode = false;
-      syncToolbarButtonsUi();
-      triggerMapDestinationPick(lat, lng, '地圖選點');
-      return;
-    }
-
+  function openCustomDestinationConfirmPopup(latlng) {
+    const { lat, lng } = latlng || {};
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !mapInstance) return;
     const popupHtml = `
       <div class="hk-map-popup hk-map-popup--pick">
         <div class="hk-map-popup__meta">座標 ${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
@@ -1078,7 +1085,104 @@ function ensureMapInstance() {
       .setLatLng([lat, lng])
       .setContent(popupHtml)
       .openOn(mapInstance);
+  }
+
+  // 點擊地圖：
+  // 1) 開啟「📍 選點」模式 → 即時設為新目的地
+  // 2) 平時瀏覽模式 → 取消「篤空氣彈目的地框」！改為 28px 拇指磁吸容錯，篤中標記附近直接打開該車場／聚類，篤純空白位不打擾用戶
+  mapInstance.on('click', (e) => {
+    const { lat, lng } = e.latlng || {};
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    if (currentMapState.tapPickMode) {
+      currentMapState.tapPickMode = false;
+      syncToolbarButtonsUi();
+      triggerMapDestinationPick(lat, lng, '地圖選點');
+      return;
+    }
+
+    // 剛關閉氣泡（用戶點空白處收起氣泡）時不觸發磁吸
+    if (Date.now() - lastPopupClosedAtMs < 220) {
+      return;
+    }
+
+    const tapPt = e.containerPoint || mapInstance.latLngToContainerPoint(e.latlng);
+    let nearestTarget = null;
+    let nearestPx = 28;
+    for (const target of renderedInteractiveTargets) {
+      const pt = mapInstance.latLngToContainerPoint([target.lat, target.lon]);
+      const distPx = Math.hypot(pt.x - tapPt.x, pt.y - tapPt.y);
+      if (distPx < nearestPx) {
+        nearestPx = distPx;
+        nearestTarget = target;
+      }
+    }
+    if (nearestTarget) {
+      nearestTarget.activate();
+    }
   });
+
+  // 桌面右鍵或 iPhone 長按地圖 0.5 秒 → 刻意落釘設目的地（對齊 Google Maps / Apple Maps 手感）
+  mapInstance.on('contextmenu', (e) => {
+    if (e?.latlng) {
+      openCustomDestinationConfirmPopup(e.latlng);
+    }
+  });
+
+  let longPressTimer = null;
+  let longPressStartPt = null;
+  const cancelLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressStartPt = null;
+  };
+  mapInstance.on('movestart zoomstart', cancelLongPress);
+
+  container.addEventListener(
+    'touchstart',
+    (e) => {
+      cancelLongPress();
+      if (!e.touches || e.touches.length !== 1) return;
+      if (
+        e.target &&
+        e.target.closest('.leaflet-marker-icon, .leaflet-popup, .map-floating-ctrl, .leaflet-control')
+      ) {
+        return;
+      }
+      const touch = e.touches[0];
+      longPressStartPt = { x: touch.clientX, y: touch.clientY };
+      longPressTimer = setTimeout(() => {
+        if (!mapInstance || !longPressStartPt) return;
+        const rect = container.getBoundingClientRect();
+        const pt = L.point(longPressStartPt.x - rect.left, longPressStartPt.y - rect.top);
+        const latlng = mapInstance.containerPointToLatLng(pt);
+        cancelLongPress();
+        openCustomDestinationConfirmPopup(latlng);
+      }, 520);
+    },
+    { passive: true }
+  );
+
+  container.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!longPressStartPt || !e.touches || e.touches.length !== 1) {
+        cancelLongPress();
+        return;
+      }
+      const touch = e.touches[0];
+      if (
+        Math.hypot(touch.clientX - longPressStartPt.x, touch.clientY - longPressStartPt.y) > 10
+      ) {
+        cancelLongPress();
+      }
+    },
+    { passive: true }
+  );
+  container.addEventListener('touchend', cancelLongPress, { passive: true });
+  container.addEventListener('touchcancel', cancelLongPress, { passive: true });
 
   // 代理氣泡內「詳情 ↓」與「設此處為目的地搵位」按鈕點擊
   container.addEventListener('click', (e) => {
@@ -1425,8 +1529,19 @@ export function updateMapAlertMarkers(alerts = []) {
   for (const a of currentMapState.activeAlerts) {
     if (!Number.isFinite(a.lat) || !Number.isFinite(a.lon)) continue;
     const isTicket = a.type === 'ticket';
-    const pinClass = isTicket ? 'hk-alert-pin--ticket' : 'hk-alert-pin--road';
-    const label = isTicket ? '🚨 抄牌' : a.type === 'accident' ? '💥 意外' : '🚧 路況';
+    const isEvent = a.type === 'event';
+    const pinClass = isEvent
+      ? 'hk-alert-pin--event'
+      : isTicket
+        ? 'hk-alert-pin--ticket'
+        : 'hk-alert-pin--road';
+    const label = isEvent
+      ? a.badge || '🎤 活動爆場'
+      : isTicket
+        ? '🚨 抄牌'
+        : a.type === 'accident'
+          ? '💥 意外'
+          : '🚧 路況';
     const icon = L.divIcon({
       className: 'hk-cluster-icon-wrap',
       html: `<div class="hk-alert-pin ${pinClass}">${label}</div>`,

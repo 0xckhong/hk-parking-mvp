@@ -20,7 +20,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -52,6 +53,14 @@ WKCDA_TO_GOV_PARK_ID = {
     "CP003": "tdc52p1",   # M+ 停車場 (西九文化區F區)
     "CP004": "tdc117p1",  # 香港故宮文化博物館(B區)停車場
     "CP005": "tdc17p3",   # 西閘露天 / 項目辦公室(A區)停車場
+}
+LCSD_EVENTS_XML_URL = "https://www.lcsd.gov.hk/datagovhk/event/events.xml"
+LCSD_MAJOR_VENUE_MAP = {
+    "1117413": ("hk_coliseum", "紅館（香港體育館）"),
+    "3210299": ("qe_stadium", "伊利沙伯體育館（伊館）"),
+    "50110014": ("hk_cultural_centre", "香港文化中心"),
+    "50110015": ("hk_cultural_centre", "香港文化中心"),
+    "50110016": ("hk_cultural_centre", "香港文化中心"),
 }
 HKT_TZ = ZoneInfo("Asia/Hong_Kong")
 RETENTION_DAYS = 60
@@ -488,6 +497,146 @@ def merge_carpark_rows_dedup(base_rows: list[dict], extra_rows: list[dict]) -> l
     return list(by_id.values())
 
 
+def _expand_lcsd_predate_dates(predate_text: str, start_date: date, end_date: date) -> tuple[list[str], list[str]]:
+    """
+    從康文署 predateC 字串解析出具體演出日期 (YYYY-MM-DD) 與開騷時間 (HH:MM)
+    支援格式：
+    - 20-21/2/2027 (六至日) 20:15
+    - 25/12/2026 (五) 20:00
+    - 28/12/2026-2/1/2027 20:15
+    - 10,12,15/01/2027 19:30
+    """
+    txt = str(predate_text or "")
+    matched_dates: set[date] = set()
+    times = sorted(set(re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", txt)))
+    time_strs = [f"{int(h):02d}:{m}" for h, m in times][:4]
+
+    # 1. 跨月範圍如 28/12/2026-2/1/2027
+    for m in re.finditer(r"(\d{1,2})/(\d{1,2})/(\d{4})\s*[-–至]\s*(\d{1,2})/(\d{1,2})/(\d{4})", txt):
+        try:
+            d1 = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            d2 = date(int(m.group(6)), int(m.group(5)), int(m.group(4)))
+            if d1 <= d2 and (d2 - d1).days <= 45:
+                cur = d1
+                while cur <= d2:
+                    if start_date <= cur <= end_date:
+                        matched_dates.add(cur)
+                    cur += timedelta(days=1)
+        except ValueError:
+            pass
+
+    # 2. 同月多日範圍或逗號分隔如 20-21/2/2027 或 10,12/01/2027 或單日 25/12/2026
+    for m in re.finditer(r"(\d{1,2}(?:\s*[-–,、]\s*\d{1,2})*)/(\d{1,2})/(\d{4})", txt):
+        day_expr, month_s, year_s = m.group(1), m.group(2), m.group(3)
+        try:
+            month_i, year_i = int(month_s), int(year_s)
+        except ValueError:
+            continue
+        for seg in re.split(r"[,、]", day_expr):
+            seg = seg.strip()
+            if not seg:
+                continue
+            rm = re.match(r"^(\d{1,2})\s*[-–]\s*(\d{1,2})$", seg)
+            if rm:
+                d_start, d_end = int(rm.group(1)), int(rm.group(2))
+                if d_start <= d_end and d_end - d_start <= 31:
+                    for day_i in range(d_start, d_end + 1):
+                        try:
+                            d = date(year_i, month_i, day_i)
+                            if start_date <= d <= end_date:
+                                matched_dates.add(d)
+                        except ValueError:
+                            pass
+            elif seg.isdigit():
+                try:
+                    d = date(year_i, month_i, int(seg))
+                    if start_date <= d <= end_date:
+                        matched_dates.add(d)
+                except ValueError:
+                    pass
+
+    return sorted(d.isoformat() for d in matched_dates), time_strs
+
+
+def parse_lcsd_major_venue_events(xml_text: str, today_hkt: date, lookahead_days: int = 21) -> list[dict]:
+    """
+    解析康文署官方節目 XML (events.xml)，擷取未來 21 日內紅館／伊館／文化中心演出排期，
+    供前端於車主前往相關場館周邊時主動提示「大型活動爆場預警」。
+    """
+    if not xml_text:
+        return []
+    root = ET.fromstring(xml_text.encode("utf-8"))
+    end_date = today_hkt + timedelta(days=lookahead_days)
+    items: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    for ev in root.findall("event"):
+        vid = (ev.findtext("venueid") or "").strip()
+        venue_info = LCSD_MAJOR_VENUE_MAP.get(vid)
+        if not venue_info:
+            continue
+        venue_key, venue_name = venue_info
+        title = (ev.findtext("titlec") or ev.findtext("titlee") or "").strip()
+        predate = (ev.findtext("predateC") or ev.findtext("predateE") or "").strip()
+        if not title or not predate:
+            continue
+
+        dates, times = _expand_lcsd_predate_dates(predate, today_hkt, end_date)
+        if not dates:
+            continue
+
+        dedup_key = (venue_key, title)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        items.append(
+            {
+                "venueKey": venue_key,
+                "venueName": venue_name,
+                "title": title[:60],
+                "dates": dates,
+                "times": times,
+                "source": "LCSD 康文署官方節目表",
+            }
+        )
+
+    items.sort(key=lambda x: (x["dates"][0], x["venueKey"]))
+    return items
+
+
+def refresh_events_schedule_file(stats_dir: Path | None, captured_at: str, today_hkt: date, force: bool = False) -> list[dict]:
+    """
+    每隔約 6 小時（或檔案不存在時）從康文署官方 Open Data 更新大型場館活動表 events_schedule.json。
+    """
+    out_file = stats_dir / "events_schedule.json" if stats_dir else None
+    if not force and out_file and out_file.exists():
+        try:
+            existing = json.loads(out_file.read_text(encoding="utf-8"))
+            upd = str(existing.get("updatedAt") or "")
+            if upd:
+                age_sec = (datetime.fromisoformat(captured_at) - datetime.fromisoformat(upd)).total_seconds()
+                if 0 <= age_sec < 6 * 3600 and isinstance(existing.get("events"), list):
+                    return existing["events"]
+        except Exception:
+            pass
+
+    xml_text = fetch_text_with_retry(LCSD_EVENTS_XML_URL, retries=2, timeout=20)
+    events = parse_lcsd_major_venue_events(xml_text, today_hkt, lookahead_days=21)
+    if out_file:
+        stats_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "updatedAt": captured_at,
+            "lookaheadDays": 21,
+            "events": events,
+        }
+        out_file.write_text(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+    return events
+
+
 def write_official_live_snapshot(
     stats_dir: Path,
     entries: dict[str, dict],
@@ -892,6 +1041,19 @@ def run_self_test() -> int:
         assert saved_snap["entries"]["hkstp-p4"]["vacancy"] == 42
         assert saved_snap["entries"]["tdc52p1"]["vacancy"] == 135
 
+        mock_lcsd_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?><events>'
+            '<event id="1"><venueid>1117413</venueid><titlec><![CDATA[紅館跨年演唱會]]></titlec>'
+            '<predateC><![CDATA[14-15/12/2026 (一至二) 20:15]]></predateC></event>'
+            '<event id="2"><venueid>9999999</venueid><titlec><![CDATA[非目標場地]]></titlec>'
+            '<predateC><![CDATA[14/12/2026 20:00]]></predateC></event>'
+            '</events>'
+        )
+        ev_items = parse_lcsd_major_venue_events(mock_lcsd_xml, date(2026, 12, 13), lookahead_days=7)
+        assert len(ev_items) == 1 and ev_items[0]["venueKey"] == "hk_coliseum"
+        assert ev_items[0]["dates"] == ["2026-12-14", "2026-12-15"]
+        assert ev_items[0]["times"] == ["20:15"]
+
         test_rows = merge_carpark_rows_dedup(
             rows,
             el_rows + fw_rows + hkstp_rows + wk_rows + [
@@ -992,9 +1154,15 @@ def main() -> int:
     )
 
     if dry_run:
+        ev_preview: list[dict] = []
+        try:
+            ev_preview = refresh_events_schedule_file(None, captured_at, now_hkt.date(), force=True)
+        except Exception as exc:
+            print(f"警告：拉取康文署大型場館活動表略過 ({exc})", file=sys.stderr)
         print("[DRY-RUN] 車場樣本：", json.dumps(carpark_rows[:2], ensure_ascii=False))
         print("[DRY-RUN] 官方直連樣本：", json.dumps(official_extra_rows, ensure_ascii=False))
         print("[DRY-RUN] 官方快照鍵：", sorted(official_snapshot_entries.keys()))
+        print(f"[DRY-RUN] 未來21日大型場館活動數：{len(ev_preview)}，樣本：", json.dumps(ev_preview[:3], ensure_ascii=False))
         print("[DRY-RUN] 咪錶樣本：", json.dumps(meter_rows[:2], ensure_ascii=False))
         return 0
 
@@ -1006,9 +1174,15 @@ def main() -> int:
         )
         if official_snapshot_entries:
             write_official_live_snapshot(stats_path, official_snapshot_entries, captured_at)
+        ev_cnt = 0
+        try:
+            ev_list = refresh_events_schedule_file(stats_path, captured_at, now_hkt.date(), force=False)
+            ev_cnt = len(ev_list)
+        except Exception as exc:
+            print(f"警告：更新康文署大型場館活動表略過 ({exc})", file=sys.stderr)
         print(
             f"[GitHub Rolling Stats] 已更新 stats_day_{day_of_week}.json"
-            f"（時段 {hour_slot}，合共 {cnt} 個車場及咪錶路段；官方快照 {len(official_snapshot_entries)} 項）。"
+            f"（時段 {hour_slot}，合共 {cnt} 個車場及咪錶路段；官方快照 {len(official_snapshot_entries)} 項；場館活動 {ev_cnt} 項）。"
         )
 
     if has_supabase and carpark_rows:

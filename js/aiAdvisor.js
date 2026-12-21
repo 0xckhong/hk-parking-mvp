@@ -107,7 +107,8 @@ export function generateLocalStrategySummary({
   destination,
   arrivalLabel,
   rankedCarparks = [],
-  question = ''
+  question = '',
+  eventAlert = null
 }) {
   if (!rankedCarparks.length) {
     return {
@@ -327,10 +328,16 @@ export function generateLocalStrategySummary({
     );
   }
 
+  if (eventAlert) {
+    lines.unshift(
+      `• 活動爆場預警：${eventAlert.headline}（${eventAlert.reasons?.[0] || eventAlert.tip}）。建議改泊外圍場如「${eventAlert.escapeOptions?.[0]?.label || '附近外圍車場'}」。`
+    );
+  }
+
   return {
     providerLabel: `香港泊車策略引擎（${arrivalLabel}）`,
-    difficultyBadge,
-    difficultyTone,
+    difficultyBadge: eventAlert?.severity === 'high' ? '活動爆場高危' : difficultyBadge,
+    difficultyTone: eventAlert?.severity === 'high' ? 'red' : difficultyTone,
     summary: lines.join('\n')
   };
 }
@@ -383,13 +390,15 @@ export async function requestParkingStrategyAnalysis({
   destination,
   arrivalLabel,
   rankedCarparks = [],
-  question = ''
+  question = '',
+  eventAlert = null
 }) {
   const localResult = generateLocalStrategySummary({
     destination,
     arrivalLabel,
     rankedCarparks,
-    question
+    question,
+    eventAlert
   });
 
   if (!rankedCarparks.length) return localResult;
