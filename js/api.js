@@ -606,6 +606,16 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       hourlyRateText = knownCap.hourlyRateText;
     }
 
+    const ru = info?.renditionUrls;
+    const rawPhotoUrl =
+      ru && typeof ru === 'object'
+        ? ru.carpark_photo || ru.square || ru.thumbnail || ru.banner || null
+        : null;
+    const photoUrl =
+      typeof rawPhotoUrl === 'string' && /^https?:\/\//i.test(rawPhotoUrl.trim())
+        ? rawPhotoUrl.trim().replace(/^http:\/\//i, 'https://')
+        : null;
+
     merged.push({
       parkId,
       name: parkName,
@@ -614,6 +624,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       district: info.district || '',
       latitude: lat,
       longitude: lon,
+      photoUrl,
       openingStatus,
       openingHoursText,
       heightLimit: Number.isFinite(heightNum) && heightNum > 0 ? heightNum : null,

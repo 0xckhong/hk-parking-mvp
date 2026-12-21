@@ -89,6 +89,21 @@ import {
   getActiveEventVenueMapPins
 } from './eventAlerts.js';
 import {
+  loadTimerSession,
+  saveTimerSession,
+  loadTimerHistory,
+  appendTimerHistory,
+  clearTimerHistory,
+  loadSavedParkIds,
+  toggleSavedParkId,
+  parseHourlyRateFromPark,
+  formatHhMmSs,
+  formatClockHHMM,
+  computeTimerStatus,
+  compressSpotPhotoFile,
+  triggerTimerAlertFeedback
+} from './parkingTimer.js';
+import {
   toggleCantoneseVoiceInput,
   stopCantoneseVoiceInput,
   speakCantoneseText,
@@ -121,6 +136,13 @@ const state = {
   activeEventAlert: null,
   dismissedEventKey: '',
   alertsLoading: false,
+  timerSession: loadTimerSession(),
+  timerHistory: loadTimerHistory(),
+  savedParkIds: loadSavedParkIds(),
+  homeQuickMode: 'districts', // 'districts' | 'saved'
+  selectedMapParkId: null,
+  timerPickerOpen: false,
+  timerHistoryOpen: false,
   alertFilter: 'all',
   voiceTriggeredSpeak: false,
   syncedAt: null,
@@ -256,11 +278,27 @@ const els = {
   // 5-Tab Navigation & Upgraded Driver Modules
   bottomTabNav: document.getElementById('bottomTabNav'),
   alertsNavBadge: document.getElementById('alertsNavBadge'),
+  timerNavDot: document.getElementById('timerNavDot'),
+  floatingTimerBar: document.getElementById('floatingTimerBar'),
+  floatingTimerClock: document.getElementById('floatingTimerClock'),
+  floatingTimerParkName: document.getElementById('floatingTimerParkName'),
+  floatingTimerFee: document.getElementById('floatingTimerFee'),
+  mapBottomDeckWrap: document.getElementById('mapBottomDeckWrap'),
+  mapBottomDeck: document.getElementById('mapBottomDeck'),
   mapCategoryPills: document.getElementById('mapCategoryPills'),
   mapVacancyOnlyBtn: document.getElementById('mapVacancyOnlyBtn'),
   eventSurgeBanner: document.getElementById('eventSurgeBanner'),
   homeDestTitle: document.getElementById('homeDestTitle'),
   homeJumpSearchBtn: document.getElementById('homeJumpSearchBtn'),
+  homeSearchPillLabel: document.getElementById('homeSearchPillLabel'),
+  homeBentoDbCount: document.getElementById('homeBentoDbCount'),
+  homeBentoMeterCount: document.getElementById('homeBentoMeterCount'),
+  homeBentoLiveCount: document.getElementById('homeBentoLiveCount'),
+  homeBentoPhotoCount: document.getElementById('homeBentoPhotoCount'),
+  homeQuickSegment: document.getElementById('homeQuickSegment'),
+  homeQuickParkingRail: document.getElementById('homeQuickParkingRail'),
+  homeNearbyRefreshBtn: document.getElementById('homeNearbyRefreshBtn'),
+  homeLiveUpdatesCard: document.getElementById('homeLiveUpdatesCard'),
   homeVoiceAiHero: document.getElementById('homeVoiceAiHero'),
   homeUtilityGrid: document.getElementById('homeUtilityGrid'),
   homeNearbyCarousel: document.getElementById('homeNearbyCarousel'),
@@ -269,6 +307,39 @@ const els = {
   homePerksOnMapBtn: document.getElementById('homePerksOnMapBtn'),
   perkSearchInput: document.getElementById('perkSearchInput'),
   homePerksList: document.getElementById('homePerksList'),
+
+  // Timer Tab Elements
+  timerParkPillBtn: document.getElementById('timerParkPillBtn'),
+  timerParkNameText: document.getElementById('timerParkNameText'),
+  timerHistoryToggleBtn: document.getElementById('timerHistoryToggleBtn'),
+  timerParkPickerDrawer: document.getElementById('timerParkPickerDrawer'),
+  timerPickerCloseBtn: document.getElementById('timerPickerCloseBtn'),
+  timerParkPickerInput: document.getElementById('timerParkPickerInput'),
+  timerParkPickerList: document.getElementById('timerParkPickerList'),
+  timerClockDisplay: document.getElementById('timerClockDisplay'),
+  timerClockSubtitle: document.getElementById('timerClockSubtitle'),
+  timerWaveformBars: document.getElementById('timerWaveformBars'),
+  timerLiveCostBadge: document.getElementById('timerLiveCostBadge'),
+  timerNextHourBadge: document.getElementById('timerNextHourBadge'),
+  timerStartTimeInput: document.getElementById('timerStartTimeInput'),
+  timerSetNowBtn: document.getElementById('timerSetNowBtn'),
+  timerRateInput: document.getElementById('timerRateInput'),
+  timerFreeHoursBar: document.getElementById('timerFreeHoursBar'),
+  timerDurationRow: document.getElementById('timerDurationRow'),
+  timerDurationBar: document.getElementById('timerDurationBar'),
+  timerModeStopwatchBtn: document.getElementById('timerModeStopwatchBtn'),
+  timerModeCountdownBtn: document.getElementById('timerModeCountdownBtn'),
+  timerPrimaryActionBtn: document.getElementById('timerPrimaryActionBtn'),
+  timerPrimaryActionLabel: document.getElementById('timerPrimaryActionLabel'),
+  timerSpotNoteInput: document.getElementById('timerSpotNoteInput'),
+  timerSpotPhotoInput: document.getElementById('timerSpotPhotoInput'),
+  timerSpotPhotoPreviewWrap: document.getElementById('timerSpotPhotoPreviewWrap'),
+  timerSpotPhotoImg: document.getElementById('timerSpotPhotoImg'),
+  timerSpotPhotoClearBtn: document.getElementById('timerSpotPhotoClearBtn'),
+  timerFindCarLink: document.getElementById('timerFindCarLink'),
+  timerHistoryPanel: document.getElementById('timerHistoryPanel'),
+  timerHistoryList: document.getElementById('timerHistoryList'),
+  timerClearHistoryBtn: document.getElementById('timerClearHistoryBtn'),
 
   aiVoiceBtn: document.getElementById('aiVoiceBtn'),
   aiVoiceBtnIcon: document.getElementById('aiVoiceBtnIcon'),
@@ -614,7 +685,7 @@ function selectSkin(skinId) {
 }
 
 function switchAppTab(tabId) {
-  const validTabs = ['home', 'map', 'ai', 'alerts', 'settings'];
+  const validTabs = ['home', 'timer', 'map', 'ai', 'alerts', 'settings'];
   const target = validTabs.includes(tabId) ? tabId : 'map';
   state.activeTab = target;
 
@@ -636,10 +707,14 @@ function switchAppTab(tabId) {
     });
   }
 
+  syncFloatingTimerBar();
+
   if (target === 'map') {
     invalidateParkingMapSize();
   } else if (target === 'home') {
     renderHomeDashboard();
+  } else if (target === 'timer') {
+    renderTimerTab();
   } else if (target === 'ai') {
     state.aiPanelOpen = true;
     els.aiAdvisorPanel?.classList.remove('hidden');
@@ -719,21 +794,328 @@ function renderVehicleProfileTabs() {
   }).join('');
 }
 
+const HK_POPULAR_DISTRICTS = [
+  {
+    id: 'tst',
+    name: '尖沙咀',
+    subtitle: '海港城 · K11 · H Zentre',
+    lat: 22.2974,
+    lon: 114.1722,
+    grad: ['#e0f2fe', '#93c5fd'],
+    svg: '<path d="M0 95 L200 95 L200 115 L0 115 Z" fill="#60a5fa" opacity=".45"/><rect x="64" y="24" width="16" height="71" rx="2" fill="#ea580c"/><polygon points="62,24 72,8 82,24" fill="#c2410c"/><circle cx="72" cy="40" r="4.5" fill="#fff"/><polygon points="104,95 130,36 158,95" fill="#1e3a8a" opacity=".82"/><polygon points="132,95 162,48 188,95" fill="#2563eb" opacity=".68"/>'
+  },
+  {
+    id: 'central',
+    name: '中環 / 金鐘',
+    subtitle: 'ifc · 置地 · 太古廣場',
+    lat: 22.2816,
+    lon: 114.1588,
+    grad: ['#dbeafe', '#a5f3fc'],
+    svg: '<path d="M0 96 L200 96 L200 115 L0 115 Z" fill="#38bdf8" opacity=".4"/><polygon points="88,10 112,34 112,96 88,96" fill="#0284c7"/><polygon points="112,34 128,50 128,96 112,96" fill="#0369a1"/><line x1="88" y1="34" x2="112" y2="58" stroke="#e0f2fe" stroke-width="2"/><line x1="112" y1="34" x2="88" y2="58" stroke="#e0f2fe" stroke-width="2"/><rect x="44" y="42" width="24" height="54" rx="2" fill="#3b82f6" opacity=".75"/><rect x="142" y="48" width="22" height="48" rx="2" fill="#1d4ed8" opacity=".65"/>'
+  },
+  {
+    id: 'cwb',
+    name: '銅鑼灣',
+    subtitle: '希慎 · 利園 · 時代廣場',
+    lat: 22.2801,
+    lon: 114.1839,
+    grad: ['#fef3c7', '#fda4af'],
+    svg: '<rect x="30" y="34" width="28" height="62" rx="3" fill="#e11d48" opacity=".8"/><rect x="68" y="20" width="32" height="76" rx="3" fill="#be123c"/><rect x="110" y="40" width="26" height="56" rx="3" fill="#f97316" opacity=".85"/><circle cx="158" cy="72" r="22" fill="#10b981" opacity=".75"/><path d="M0 96 L200 96 L200 115 L0 115 Z" fill="#fb7185" opacity=".35"/>'
+  },
+  {
+    id: 'mk',
+    name: '旺角 / 奧運',
+    subtitle: '朗豪坊 · MOKO · 奧海城',
+    lat: 22.3186,
+    lon: 114.1694,
+    grad: ['#ede9fe', '#f5d0fe'],
+    svg: '<rect x="34" y="36" width="26" height="60" rx="2" fill="#7c3aed" opacity=".8"/><rect x="74" y="16" width="36" height="80" rx="4" fill="#4f46e5"/><rect x="82" y="28" width="20" height="8" rx="2" fill="#38bdf8"/><rect x="82" y="44" width="20" height="8" rx="2" fill="#f472b6"/><rect x="122" y="42" width="32" height="54" rx="2" fill="#9333ea" opacity=".75"/><path d="M0 96 L200 96 L200 115 L0 115 Z" fill="#a855f7" opacity=".3"/>'
+  },
+  {
+    id: 'wk',
+    name: '西九 / 圓方',
+    subtitle: '圓方南北 · M+ · 高鐵站',
+    lat: 22.3042,
+    lon: 114.1616,
+    grad: ['#e0e7ff', '#99f6e4'],
+    svg: '<rect x="124" y="10" width="26" height="86" rx="2" fill="#1e3a8a"/><rect x="44" y="54" width="60" height="42" rx="3" fill="#0f766e" opacity=".85"/><rect x="54" y="40" width="40" height="14" rx="2" fill="#14b8a6"/><path d="M0 96 L200 96 L200 115 L0 115 Z" fill="#2dd4bf" opacity=".45"/>'
+  },
+  {
+    id: 'kaitak',
+    name: '啟德體育園',
+    subtitle: 'AIRSIDE · 雙子匯 · 主場館',
+    lat: 22.3235,
+    lon: 114.198,
+    grad: ['#fce7f3', '#c7d2fe'],
+    svg: '<path d="M36 94 Q100 22 164 94 Z" fill="#7c3aed" opacity=".82"/><path d="M56 94 Q100 44 144 94 Z" fill="#ec4899" opacity=".72"/><rect x="20" y="52" width="20" height="42" rx="2" fill="#3b82f6" opacity=".75"/><path d="M0 94 L200 94 L200 115 L0 115 Z" fill="#818cf8" opacity=".35"/>'
+  },
+  {
+    id: 'shatin',
+    name: '沙田 / 科學園',
+    subtitle: '新城市 · 置富第一城 · P1-P4',
+    lat: 22.3826,
+    lon: 114.1899,
+    grad: ['#dcfce7', '#bae6fd'],
+    svg: '<path d="M0 86 Q50 74 100 86 T200 86 L200 115 L0 115 Z" fill="#38bdf8" opacity=".6"/><rect x="34" y="38" width="28" height="46" rx="3" fill="#059669" opacity=".8"/><rect x="74" y="28" width="32" height="56" rx="3" fill="#047857"/><circle cx="146" cy="58" r="22" fill="#10b981" opacity=".8"/>'
+  },
+  {
+    id: 'tko',
+    name: '將軍澳 / 康城',
+    subtitle: 'PopCorn · The LOHAS · 廣場',
+    lat: 22.3075,
+    lon: 114.2598,
+    grad: ['#cffafe', '#bfdbfe'],
+    svg: '<path d="M18 90 Q100 24 182 90" fill="none" stroke="#0284c7" stroke-width="6" stroke-linecap="round"/><line x1="18" y1="88" x2="182" y2="88" stroke="#0369a1" stroke-width="4"/><line x1="65" y1="54" x2="65" y2="88" stroke="#38bdf8" stroke-width="2"/><line x1="100" y1="44" x2="100" y2="88" stroke="#38bdf8" stroke-width="2"/><line x1="135" y1="54" x2="135" y2="88" stroke="#38bdf8" stroke-width="2"/><path d="M0 92 L200 92 L200 115 L0 115 Z" fill="#0ea5e9" opacity=".38"/>'
+  }
+];
+
+function buildPhotoFallbackHtml(park) {
+  const icon = park.isStreetMeter ? '📍' : park.isToiletPoi ? '🚻' : park.hasEvCharging ? '⚡' : '🅿️';
+  const sub = park.district || (park.isStreetMeter ? '路邊咪錶' : '香港停車場');
+  return `<div class="w-full h-full flex flex-col items-center justify-center text-white/85 px-2 text-center">
+    <span class="text-2xl leading-none">${icon}</span>
+    <span class="text-[10px] font-bold opacity-80 mt-1 truncate max-w-full">${escapeHtml(sub)}</span>
+  </div>`;
+}
+
+function renderMapBottomDeck(ranked = []) {
+  if (!els.mapBottomDeckWrap || !els.mapBottomDeck) return;
+  const topList = ranked.slice(0, 12);
+  if (topList.length === 0) {
+    els.mapBottomDeckWrap.classList.add('hidden');
+    els.mapBottomDeck.innerHTML = '';
+    return;
+  }
+
+  els.mapBottomDeckWrap.classList.remove('hidden');
+  els.mapBottomDeck.innerHTML = topList
+    .map((p) => {
+      const isSelected = state.selectedMapParkId === p.parkId;
+      const distTxt = formatDistanceText(p.walkDistKm ?? p.distKm ?? 0);
+      const vac = p.vacancyEval || {};
+      const hasLiveInt = vac.vacancyType === 'A' && typeof vac.rawVacancy === 'number' && vac.rawVacancy >= 0;
+      const vacLabel = hasLiveInt
+        ? vac.rawVacancy === 0
+          ? '已滿'
+          : `${vac.mainValue || vac.rawVacancy}${p.isStreetMeter ? '錶' : '位'}`
+        : vac.mainValue || '開放';
+      const dotTone =
+        vac.tone === 'red' || vac.tone === 'closed'
+          ? 'red'
+          : vac.tone === 'yellow' || vac.tone === 'amber'
+            ? 'amber'
+            : p.isStreetMeter
+              ? 'meter'
+              : vac.tone === 'green' || vac.tone === 'teal'
+                ? 'green'
+                : 'blue';
+      const priceTxt = p.feeEval?.hasKnownFee
+        ? `${p.feeEval.shortPriceText}/hr`
+        : p.hourlyRateText
+          ? p.hourlyRateText.slice(0, 14)
+          : p.isToiletPoi
+            ? '免費公廁'
+            : '時租參考現場';
+      const perkBit = p.privilegeText
+        ? p.privilegeText.replace(/\s+/g, ' ').slice(0, 22)
+        : '';
+      const amapUrl = buildAmapUrl(p.latitude, p.longitude, p.name);
+      const amapNative = buildAmapNativeUrl(p.latitude, p.longitude, p.name);
+      const amapHref = amapNative || amapUrl;
+      const amapAttrs = amapNative ? `data-amap-web="${escapeHtml(amapUrl)}"` : 'target="_blank" rel="noopener noreferrer"';
+      const mediaInner = p.photoUrl
+        ? `<img src="${escapeHtml(p.photoUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.remove()" />`
+        : buildPhotoFallbackHtml(p);
+
+      return `
+        <div
+          class="map-deck-card ${isSelected ? 'is-selected' : ''}"
+          data-deck-park-id="${escapeHtml(p.parkId)}"
+        >
+          <div class="flex items-start justify-between gap-2 mb-1.5">
+            <div class="text-[13px] font-black text-white truncate flex-1">${escapeHtml(p.name)}</div>
+            <span class="inline-flex items-center gap-1 shrink-0 text-xs font-black skin-num text-white">
+              <span class="hk-pin-status-dot hk-pin-status-dot--${dotTone}"></span>
+              <span>${escapeHtml(vacLabel)}</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <div class="map-deck-thumb">${mediaInner}</div>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="text-sm font-black text-emerald-400 skin-num leading-tight">${escapeHtml(priceTxt)}</div>
+              <div class="text-[11px] text-slate-400 skin-num truncate">${escapeHtml(distTxt)}${p.heightLimit ? ` · 限高 ${p.heightLimit}m` : ''}${p.hasEvCharging ? ' · ⚡EV' : ''}</div>
+              ${perkBit ? `<div class="text-[10.5px] text-amber-300 truncate">🏷️ ${escapeHtml(perkBit)}</div>` : ''}
+            </div>
+            <div class="shrink-0 flex flex-col gap-1.5">
+              <a href="${escapeHtml(amapHref)}" ${amapAttrs} class="skin-btn-primary px-2.5 py-1.5 text-[11px] font-black text-center whitespace-nowrap">🧭 高德</a>
+              ${
+                !p.isToiletPoi
+                  ? `<button type="button" data-start-timer-park="${escapeHtml(p.parkId)}" class="skin-btn-secondary px-2 py-1 text-[10.5px] font-extrabold whitespace-nowrap">⏱️ 計時</button>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function handleMapMarkerSelected(park) {
+  if (!park?.parkId) return;
+  state.selectedMapParkId = park.parkId;
+  if (!els.mapBottomDeck) return;
+  els.mapBottomDeck.querySelectorAll('.map-deck-card').forEach((card) => {
+    const match = card.getAttribute('data-deck-park-id') === park.parkId;
+    card.classList.toggle('is-selected', match);
+    if (match) {
+      card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  });
+}
+
 function renderHomeDashboard() {
   if (els.homeDestTitle) {
     els.homeDestTitle.textContent = state.destination.label;
   }
+  if (els.homeSearchPillLabel) {
+    els.homeSearchPillLabel.textContent = state.destination?.label
+      ? `目前：${state.destination.label}（點此轉目的地）`
+      : '想去邊度泊車？（搜商場・街名・貼 Google 連結）';
+  }
+
+  // 1. Live Database Confidence Bento Numbers
+  const totalDb = state.carparks.length;
+  const liveCount = state.carparks.filter(
+    (p) =>
+      !p.isLandsdRegistry &&
+      !p.isEpdEvSite &&
+      (p.vacancyEval?.vacancyType === 'A' || p.vacancyEval?.vacancyType === 'B') &&
+      typeof p.vacancyEval?.rawVacancy === 'number' &&
+      p.vacancyEval.rawVacancy >= 0
+  ).length;
+  const photoCount = state.carparks.filter((p) => Boolean(p.photoUrl)).length;
+  if (els.homeBentoDbCount && totalDb > 0) {
+    els.homeBentoDbCount.textContent = totalDb.toLocaleString();
+  }
+  if (els.homeBentoMeterCount && state.streetMeters.length > 0) {
+    els.homeBentoMeterCount.textContent = state.streetMeters.length.toLocaleString();
+  }
+  if (els.homeBentoLiveCount && liveCount > 0) {
+    els.homeBentoLiveCount.textContent = liveCount.toLocaleString();
+  }
+  if (els.homeBentoPhotoCount && photoCount > 0) {
+    els.homeBentoPhotoCount.textContent = `含 ${photoCount} 張官方入口相 ›`;
+  }
+
+  // 2. Quick Parking Rail (Popular Illustrated Districts vs Saved Carparks)
+  if (els.homeQuickSegment) {
+    els.homeQuickSegment.querySelectorAll('[data-home-quick]').forEach((btn) => {
+      const active = btn.getAttribute('data-home-quick') === state.homeQuickMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  if (els.homeQuickParkingRail) {
+    if (state.homeQuickMode === 'saved') {
+      const savedParks = state.savedParkIds
+        .map((id) => state.carparks.find((p) => p.parkId === id))
+        .filter(Boolean);
+      if (savedParks.length === 0) {
+        els.homeQuickParkingRail.innerHTML = `
+          <div class="skin-panel p-3.5 text-xs text-slate-400 w-full">
+            未有收藏車場：喺下方附近車場按右上角「🤍」即可快速收藏常用停車場！
+          </div>
+        `;
+      } else {
+        els.homeQuickParkingRail.innerHTML = savedParks
+          .map((p) => {
+            const vac = p.vacancyEval || {};
+            const vacTxt =
+              vac.vacancyType === 'A' && vac.rawVacancy >= 0
+                ? vac.rawVacancy === 0
+                  ? '已滿'
+                  : `${vac.mainValue || vac.rawVacancy} 位`
+                : vac.mainValue || '開放';
+            const savedDotTone =
+              vac.tone === 'red' || vac.tone === 'closed'
+                ? 'red'
+                : vac.tone === 'yellow' || vac.tone === 'amber'
+                  ? 'amber'
+                  : vac.tone === 'green' || vac.tone === 'teal'
+                    ? 'green'
+                    : 'blue';
+            return `
+              <div class="photo-park-card skin-card p-2.5 space-y-2" data-home-focus-park="${escapeHtml(p.parkId)}">
+                <div class="photo-park-media" style="height: 98px">
+                  ${p.photoUrl ? `<img src="${escapeHtml(p.photoUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.remove()" />` : buildPhotoFallbackHtml(p)}
+                  <span class="photo-park-pill top-2 left-2 skin-num">
+                    <span class="hk-pin-status-dot hk-pin-status-dot--${savedDotTone}"></span>
+                    <span>${escapeHtml(vacTxt)}</span>
+                  </span>
+                  <button type="button" data-toggle-save-park="${escapeHtml(p.parkId)}" class="photo-heart-btn is-saved" aria-label="取消收藏">♥</button>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-extrabold text-white truncate">${escapeHtml(p.name)}</div>
+                    <div class="text-[11px] text-slate-400 truncate">${escapeHtml(p.district || '香港')}</div>
+                  </div>
+                  <button type="button" data-start-timer-park="${escapeHtml(p.parkId)}" class="skin-btn-secondary w-8 h-8 rounded-full flex items-center justify-center shrink-0" title="開始泊車計時">⏱️</button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+    } else {
+      els.homeQuickParkingRail.innerHTML = HK_POPULAR_DISTRICTS.map((d) => {
+        const nearbyCnt =
+          state.carparks.length > 0
+            ? state.carparks.filter(
+                (p) => calculateHaversineKm(d.lat, d.lon, p.latitude, p.longitude) <= 1.2
+              ).length
+            : 0;
+        const gradId = `distGrad-${d.id}`;
+        return `
+          <button
+            type="button"
+            data-home-district="${escapeHtml(d.id)}"
+            class="district-art-card active:scale-[0.98] transition"
+          >
+            <div class="district-art-thumb">
+              <svg viewBox="0 0 200 112" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="${d.grad[0]}" />
+                    <stop offset="100%" stop-color="${d.grad[1]}" />
+                  </linearGradient>
+                </defs>
+                <rect width="200" height="112" fill="url(#${gradId})" />
+                ${d.svg}
+              </svg>
+            </div>
+            <div class="mt-1.5 px-0.5">
+              <div class="text-sm font-black text-white leading-tight">${escapeHtml(d.name)}</div>
+              <div class="text-[11px] text-slate-400 skin-num mt-0.5">${nearbyCnt > 0 ? `${nearbyCnt} 個車場 · ` : ''}${escapeHtml(d.subtitle)}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
   if (!els.homeNearbyCarousel || !els.homePerksList) return;
 
   const { dayOfWeek, hourSlot } = getTargetPredictionDayAndSlot();
   const isScheduled = state.arrivalMode === 'scheduled';
 
-  // 1. 附近精選車場橫向滑動卡（首 8 個車場）
+  // 3. 附近實景相片車場橫向滑動卡（優先呈現有政府實景入口相及即時空位之首 10 個車場）
   const nearbyRanked = filterAndSortCarparks(
     state.carparks,
     state.destination.lat,
     state.destination.lon,
-    Math.max(state.radiusKm, 1.5),
+    Math.max(state.radiusKm, 1.8),
     'smart',
     state.destination.label,
     {
@@ -745,7 +1127,7 @@ function renderHomeDashboard() {
       customFeeNotes: state.customFeeNotes,
       getCachedFeeFn: getCachedLiveFeeResult
     }
-  ).slice(0, 8);
+  ).slice(0, 10);
 
   if (nearbyRanked.length === 0) {
     els.homeNearbyCarousel.innerHTML = `
@@ -756,37 +1138,125 @@ function renderHomeDashboard() {
       .map((p) => {
         const distTxt = formatDistanceText(p.walkDistKm ?? p.distKm ?? 0);
         const priceTxt = p.feeEval?.hasKnownFee
-          ? `${p.feeEval.shortPriceText} 每小時`
+          ? `${p.feeEval.shortPriceText}/hr`
           : p.hourlyRateText
             ? p.hourlyRateText.slice(0, 14)
             : '時租參考現場';
         const vacEval = p.vacancyEval || {};
-        const vacStyles = getBadgeClasses(vacEval.tone);
-        const vacShort =
-          vacEval.vacancyType === 'A' && vacEval.rawVacancy >= 0
-            ? vacEval.rawVacancy === 0
-              ? '已滿'
-              : `${vacEval.rawVacancy}位`
-            : vacEval.mainValue || '開放';
+        const hasLiveInt =
+          vacEval.vacancyType === 'A' &&
+          typeof vacEval.rawVacancy === 'number' &&
+          vacEval.rawVacancy >= 0;
+        const vacShort = hasLiveInt
+          ? vacEval.rawVacancy === 0
+            ? '已滿'
+            : `${vacEval.mainValue || vacEval.rawVacancy} 個位`
+          : vacEval.mainValue || '開放';
+        const dotTone =
+          vacEval.tone === 'red' || vacEval.tone === 'closed'
+            ? 'red'
+            : vacEval.tone === 'yellow' || vacEval.tone === 'amber'
+              ? 'amber'
+              : vacEval.tone === 'green' || vacEval.tone === 'teal'
+                ? 'green'
+                : 'blue';
+        const isSaved = state.savedParkIds.includes(p.parkId);
+        const mediaInner = p.photoUrl
+          ? `<img src="${escapeHtml(p.photoUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.remove()" />`
+          : buildPhotoFallbackHtml(p);
+
         return `
-          <button
-            type="button"
+          <div
             data-home-focus-park="${escapeHtml(p.parkId)}"
-            class="home-nearby-card skin-card p-3 text-left space-y-1.5 active:scale-[0.98] transition"
+            class="photo-park-card cursor-pointer space-y-2"
           >
-            <div class="flex items-start justify-between gap-1.5">
-              <span class="text-xs font-extrabold text-white truncate flex-1">${escapeHtml(p.name)}</span>
-              <span class="skin-chip px-1.5 py-0.5 border text-[10px] font-bold shrink-0 ${vacStyles.badge}">${escapeHtml(vacShort)}</span>
+            <div class="photo-park-media">
+              ${mediaInner}
+              <span class="photo-park-pill top-2 left-2 skin-num">
+                <span class="hk-pin-status-dot hk-pin-status-dot--${dotTone}"></span>
+                <span>${escapeHtml(vacShort)}</span>
+              </span>
+              <button
+                type="button"
+                data-toggle-save-park="${escapeHtml(p.parkId)}"
+                class="photo-heart-btn ${isSaved ? 'is-saved' : ''}"
+                aria-label="${isSaved ? '取消收藏' : '收藏車場'}"
+              >${isSaved ? '♥' : '♡'}</button>
+              <span class="photo-park-pill bottom-2 left-2 skin-num">${escapeHtml(distTxt)}</span>
             </div>
-            <div class="text-[11px] text-slate-400 skin-num">${escapeHtml(distTxt)} · ${escapeHtml(p.difficultyEval?.shortLabel || '標準車位')}</div>
-            <div class="text-sm font-black text-emerald-400 skin-num">${escapeHtml(priceTxt)}</div>
-          </button>
+            <div class="flex items-center justify-between gap-2 px-0.5">
+              <div class="min-w-0">
+                <div class="text-[13px] font-black text-white truncate">${escapeHtml(p.name)}</div>
+                <div class="text-xs font-extrabold text-emerald-400 skin-num mt-0.5">${escapeHtml(priceTxt)} <span class="text-[10.5px] font-semibold text-slate-400">· ${escapeHtml(p.difficultyEval?.shortLabel || '標準')}</span></div>
+              </div>
+              <button
+                type="button"
+                data-start-timer-park="${escapeHtml(p.parkId)}"
+                class="skin-btn-secondary w-9 h-9 rounded-full flex items-center justify-center text-sm shrink-0 active:scale-[0.94] transition"
+                title="為此車場啟動泊車計時"
+              >⏱️</button>
+            </div>
+          </div>
         `;
       })
       .join('');
   }
 
-  // 2. 商場免泊及泊車轉乘優惠速查（支援關鍵字過濾）
+  // 4. 即時活動爆場預警 & 運輸署路況速報卡
+  if (els.homeLiveUpdatesCard) {
+    const eventPins = getActiveEventVenueMapPins({
+      carparks: state.carparks,
+      tdAlerts: state.tdAlerts,
+      predictionsMap: state.predictionsMap,
+      scheduleEvents: state.scheduleEvents
+    });
+    const rows = [];
+    for (const ep of eventPins.slice(0, 2)) {
+      rows.push({
+        icon: '🎤',
+        accent: 'bg-fuchsia-500/20 text-fuchsia-300',
+        title: ep.title,
+        sub: ep.body,
+        tag: ep.timeText,
+        action: `focus-coords:${ep.lat},${ep.lon},${ep.streetLabel}`
+      });
+    }
+    for (const td of state.tdAlerts.slice(0, Math.max(1, 3 - rows.length))) {
+      rows.push({
+        icon: td.type === 'accident' ? '💥' : '🚧',
+        accent: 'bg-amber-500/20 text-amber-300',
+        title: td.title,
+        sub: td.streetLabel,
+        tag: td.timeText,
+        action: 'tab:alerts'
+      });
+    }
+    if (rows.length === 0) {
+      els.homeLiveUpdatesCard.innerHTML = `
+        <div class="p-3.5 text-xs text-slate-400 flex items-center gap-2">
+          <span class="w-7 h-7 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center">✓</span>
+          <span>目前全港主要場館無特別活動爆場，交通大致暢順。</span>
+        </div>
+      `;
+    } else {
+      els.homeLiveUpdatesCard.innerHTML = rows
+        .map(
+          (r) => `
+          <button type="button" data-home-update-action="${escapeHtml(r.action)}" class="w-full p-3 flex items-center justify-between gap-2.5 text-left hover:bg-white/5 transition">
+            <span class="w-8 h-8 rounded-full ${r.accent} flex items-center justify-center text-sm shrink-0">${r.icon}</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-extrabold text-white truncate">${escapeHtml(r.title)}</div>
+              <div class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(r.sub)}</div>
+            </div>
+            <span class="text-[10px] font-bold text-slate-400 shrink-0 skin-num">${escapeHtml(r.tag)} ›</span>
+          </button>
+        `
+        )
+        .join('');
+    }
+  }
+
+  // 5. 商場免泊及泊車轉乘優惠速查（支援關鍵字過濾）
   const q = state.perkSearchQuery.trim().toLowerCase();
   const perkParks = state.carparks
     .filter((p) => p.privilegeText && !p.isEpdEvSite && !p.isLandsdRegistry)
@@ -844,6 +1314,255 @@ function renderHomeDashboard() {
       })
       .join('');
   }
+}
+
+// =========================================================================
+// 泊車計時器 + 實時跳錶估費 + 防失憶車位備忘 控制器
+// =========================================================================
+const TIMER_WAVE_HEIGHTS = [
+  6, 8, 10, 12, 15, 18, 22, 26, 29, 32, 34, 35, 36, 36, 35, 34,
+  34, 35, 36, 36, 35, 34, 32, 29, 26, 22, 18, 15, 12, 10, 8, 6
+];
+let timerIntervalId = null;
+
+function ensureTimerTicker() {
+  if (state.timerSession.running && !timerIntervalId) {
+    timerIntervalId = setInterval(() => {
+      tickParkingTimer();
+    }, 1000);
+  } else if (!state.timerSession.running && timerIntervalId) {
+    clearInterval(timerIntervalId);
+    timerIntervalId = null;
+  }
+}
+
+function syncFloatingTimerBar() {
+  const s = state.timerSession;
+  const status = computeTimerStatus(s);
+  if (els.timerNavDot) {
+    els.timerNavDot.classList.toggle('hidden', !status.running);
+  }
+  if (!els.floatingTimerBar) return;
+  const showBar = status.running && state.activeTab !== 'timer';
+  els.floatingTimerBar.classList.toggle('hidden', !showBar);
+  if (!showBar) return;
+
+  els.floatingTimerBar.classList.toggle('is-urgent', status.isOvertime || status.isWarningSoon);
+  if (els.floatingTimerClock) els.floatingTimerClock.textContent = status.displayClock;
+  if (els.floatingTimerParkName) els.floatingTimerParkName.textContent = s.parkName || '泊車中';
+  if (els.floatingTimerFee) {
+    els.floatingTimerFee.textContent =
+      s.mode === 'countdown'
+        ? status.isOvertime
+          ? '已超時'
+          : `估 $${status.estimatedFeeHkd}`
+        : `估 $${status.estimatedFeeHkd}`;
+  }
+}
+
+function renderTimerWaveform(progressPct, isRunning, isUrgent) {
+  if (!els.timerWaveformBars) return;
+  const total = TIMER_WAVE_HEIGHTS.length;
+  const litCount = isRunning ? Math.max(1, Math.round((progressPct / 100) * total)) : 0;
+  els.timerWaveformBars.innerHTML = TIMER_WAVE_HEIGHTS.map((h, i) => {
+    const lit = i < litCount;
+    const cls = lit ? (isUrgent ? 'is-urgent' : 'is-lit') : '';
+    return `<span class="timer-wave-bar ${cls}" style="height:${h}px"></span>`;
+  }).join('');
+}
+
+function renderTimerParkPickerList() {
+  if (!els.timerParkPickerList) return;
+  const q = (els.timerParkPickerInput?.value || '').trim().toLowerCase();
+  const pool = [...state.carparks, ...state.streetMeters];
+  const list = pool
+    .filter((p) => {
+      if (!p || p.isToiletPoi) return false;
+      if (!q) return true;
+      return `${p.name} ${p.district || ''} ${(p.aliases || []).join(' ')}`.toLowerCase().includes(q);
+    })
+    .map((p) => ({
+      park: p,
+      distKm: calculateHaversineKm(state.destination.lat, state.destination.lon, p.latitude, p.longitude)
+    }))
+    .sort((a, b) => a.distKm - b.distKm)
+    .slice(0, 12);
+
+  if (list.length === 0) {
+    els.timerParkPickerList.innerHTML = `<div class="text-xs text-slate-400 py-2">找不到相符停車場，直接輸入自訂名稱亦可使用。</div>`;
+    return;
+  }
+
+  els.timerParkPickerList.innerHTML = list
+    .map(({ park, distKm }) => {
+      const rate = parseHourlyRateFromPark(park);
+      return `
+        <button
+          type="button"
+          data-timer-pick-park="${escapeHtml(park.parkId)}"
+          class="skin-subbox w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:border-sky-400/50 transition"
+        >
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-white truncate">${escapeHtml(park.name)}</div>
+            <div class="text-[10.5px] text-slate-400 skin-num">${escapeHtml(formatDistanceText(distKm))} · ${escapeHtml(park.district || '香港')}</div>
+          </div>
+          <span class="text-xs font-black text-emerald-400 skin-num shrink-0">$${rate}/hr</span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderTimerHistory() {
+  if (!els.timerHistoryPanel || !els.timerHistoryList) return;
+  els.timerHistoryPanel.classList.toggle('hidden', !state.timerHistoryOpen);
+  if (!state.timerHistoryOpen) return;
+
+  if (!state.timerHistory || state.timerHistory.length === 0) {
+    els.timerHistoryList.innerHTML = `<div class="text-xs text-slate-400 py-2">暫無歷史泊車計時紀錄，完成一次計時後會自動保存於此。</div>`;
+    return;
+  }
+  els.timerHistoryList.innerHTML = state.timerHistory
+    .map(
+      (h) => `
+      <div class="skin-subbox p-2.5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold text-white truncate">${escapeHtml(h.parkName)}</div>
+          <div class="text-[10.5px] text-slate-400 skin-num">${escapeHtml(h.dateLabel)} · 泊咗 ${escapeHtml(h.durationLabel)}${h.spotNote ? ` · 📍${escapeHtml(h.spotNote)}` : ''}</div>
+        </div>
+        <span class="text-xs font-black text-emerald-400 skin-num shrink-0">估 $${Number(h.estimatedFeeHkd || 0)}</span>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function tickParkingTimer() {
+  const s = state.timerSession;
+  const status = computeTimerStatus(s);
+
+  // 倒數提醒觸發（最後 10 分鐘 & 到期各觸發一次）
+  if (s.running && s.mode === 'countdown') {
+    if (status.isWarningSoon && !s.alertedWarning) {
+      state.timerSession = saveTimerSession({ ...s, alertedWarning: true });
+      triggerTimerAlertFeedback();
+      showFeedback(`⏳ 剩餘唔夠 10 分鐘！「${s.parkName}」請準備取車或入錶易續錶。`);
+    } else if (status.isOvertime && !s.alertedExpired) {
+      state.timerSession = saveTimerSession({ ...s, alertedExpired: true });
+      triggerTimerAlertFeedback();
+      showFeedback(`🚨 泊車倒數已到時！「${s.parkName}」已開始超時，請盡快處理！`, true);
+    }
+  }
+
+  syncFloatingTimerBar();
+
+  if (state.activeTab !== 'timer') return;
+  if (els.timerClockDisplay) {
+    els.timerClockDisplay.textContent = status.displayClock;
+    els.timerClockDisplay.classList.toggle('is-urgent', status.isOvertime || status.isWarningSoon);
+  }
+  if (els.timerClockSubtitle) {
+    els.timerClockSubtitle.textContent = status.subtitleLabel;
+  }
+  renderTimerWaveform(status.progressPct, status.running, status.isOvertime || status.isWarningSoon);
+  if (els.timerLiveCostBadge) {
+    els.timerLiveCostBadge.textContent =
+      s.freeHours > 0
+        ? `預估 $${status.estimatedFeeHkd}（已扣 ${s.freeHours}hr 免泊）`
+        : `預估費用 $${status.estimatedFeeHkd}`;
+  }
+  if (els.timerNextHourBadge) {
+    els.timerNextHourBadge.textContent = status.running
+      ? `仲有 ${status.minsToNextHour} 分鐘跳下一個鐘`
+      : s.mode === 'countdown'
+        ? `限時 ${s.durationMins} 分鐘`
+        : '準備就緒';
+  }
+}
+
+function renderTimerTab() {
+  const s = state.timerSession;
+  if (els.timerParkNameText) els.timerParkNameText.textContent = s.parkName || '自訂停車場 / 路邊咪錶';
+  if (els.timerRateInput && document.activeElement !== els.timerRateInput) {
+    els.timerRateInput.value = String(s.hourlyRateHkd ?? 24);
+  }
+  if (els.timerStartTimeInput && document.activeElement !== els.timerStartTimeInput) {
+    els.timerStartTimeInput.value = formatClockHHMM(s.startedAtMs || Date.now());
+  }
+  if (els.timerSpotNoteInput && document.activeElement !== els.timerSpotNoteInput) {
+    els.timerSpotNoteInput.value = s.spotNote || '';
+  }
+
+  if (els.timerFreeHoursBar) {
+    els.timerFreeHoursBar.querySelectorAll('[data-timer-free]').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.getAttribute('data-timer-free')) === Number(s.freeHours || 0));
+    });
+  }
+  if (els.timerDurationRow) {
+    els.timerDurationRow.classList.toggle('hidden', s.mode !== 'countdown');
+  }
+  if (els.timerDurationBar) {
+    els.timerDurationBar.querySelectorAll('[data-timer-mins]').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.getAttribute('data-timer-mins')) === Number(s.durationMins || 120));
+    });
+  }
+  els.timerModeStopwatchBtn?.classList.toggle('is-active', s.mode !== 'countdown');
+  els.timerModeCountdownBtn?.classList.toggle('is-active', s.mode === 'countdown');
+
+  if (els.timerPrimaryActionBtn) {
+    els.timerPrimaryActionBtn.classList.toggle('is-running', Boolean(s.running));
+  }
+  if (els.timerPrimaryActionLabel) {
+    els.timerPrimaryActionLabel.textContent = s.running
+      ? '結束泊車並保存紀錄'
+      : s.mode === 'countdown'
+        ? `開始 ${s.durationMins} 分鐘倒數提醒`
+        : '開始泊車計時';
+  }
+
+  if (els.timerSpotPhotoPreviewWrap && els.timerSpotPhotoImg) {
+    const hasImg = Boolean(s.spotPhotoDataUrl);
+    els.timerSpotPhotoPreviewWrap.classList.toggle('hidden', !hasImg);
+    if (hasImg) els.timerSpotPhotoImg.src = s.spotPhotoDataUrl;
+  }
+
+  if (els.timerFindCarLink) {
+    const hasCoords = Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
+    els.timerFindCarLink.classList.toggle('hidden', !hasCoords);
+    if (hasCoords) {
+      els.timerFindCarLink.href = buildGoogleWalkingUrl(Number(s.lat), Number(s.lon));
+    }
+  }
+
+  if (els.timerParkPickerDrawer) {
+    els.timerParkPickerDrawer.classList.toggle('hidden', !state.timerPickerOpen);
+    if (state.timerPickerOpen) renderTimerParkPickerList();
+  }
+  renderTimerHistory();
+  tickParkingTimer();
+  ensureTimerTicker();
+}
+
+function openTimerForPark(park) {
+  if (!park) {
+    switchAppTab('timer');
+    return;
+  }
+  const rate = parseHourlyRateFromPark(park, park.feeEval || null);
+  const isMeter = Boolean(park.isStreetMeter);
+  state.timerSession = saveTimerSession({
+    ...state.timerSession,
+    parkId: park.parkId || '',
+    parkName: park.name || '停車場',
+    lat: Number.isFinite(park.latitude) ? park.latitude : null,
+    lon: Number.isFinite(park.longitude) ? park.longitude : null,
+    hourlyRateHkd: rate,
+    mode: isMeter ? 'countdown' : state.timerSession.mode,
+    durationMins: isMeter ? 120 : state.timerSession.durationMins
+  });
+  state.timerPickerOpen = false;
+  switchAppTab('timer');
+  showFeedback(`已帶入「${park.name}」($${rate}/hr) 至泊車計時器。`);
 }
 
 function getCombinedAlerts() {
@@ -1974,7 +2693,7 @@ function renderCarparkCards() {
   renderEventSurgeBanner();
   syncAlertsBadgeAndMapPins();
 
-  // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶／公廁／骨位標記
+  // 同步更新互動地圖上嘅目的地靶心、半徑圈與所有車場／咪錶／公廁／骨位標記，及地圖底部實景橫滑預覽卡
   updateParkingMapMarkers({
     destination: state.destination,
     radiusKm: state.radiusKm,
@@ -1994,6 +2713,10 @@ function renderCarparkCards() {
       getCachedFeeFn: getCachedLiveFeeResult
     }
   });
+  renderMapBottomDeck(ranked);
+  if (state.activeTab === 'home') {
+    renderHomeDashboard();
+  }
 
   if (ranked.length === 0) {
     const nextRadius = RADIUS_OPTIONS.find((r) => r.km > state.radiusKm);
@@ -3183,7 +3906,96 @@ function bindEvents() {
     });
   }
 
+  // 全站懸浮計時條點擊跳去計時分頁
+  els.floatingTimerBar?.addEventListener('click', () => {
+    switchAppTab('timer');
+  });
+
+  // 地圖底部實景相片橫滑卡互動（點卡置中地圖 / 點計時開計時器）
+  els.mapBottomDeck?.addEventListener('click', (e) => {
+    const timerBtn = e.target.closest('[data-start-timer-park]');
+    if (timerBtn) {
+      e.stopPropagation();
+      const pid = timerBtn.getAttribute('data-start-timer-park');
+      const park = [...state.carparks, ...state.streetMeters].find((p) => p.parkId === pid);
+      openTimerForPark(park);
+      return;
+    }
+    if (e.target.closest('a')) return;
+    const deckCard = e.target.closest('[data-deck-park-id]');
+    if (!deckCard) return;
+    const pid = deckCard.getAttribute('data-deck-park-id');
+    if (pid) {
+      state.selectedMapParkId = pid;
+      els.mapBottomDeck.querySelectorAll('.map-deck-card').forEach((c) => {
+        c.classList.toggle('is-selected', c.getAttribute('data-deck-park-id') === pid);
+      });
+      focusParkOnMap(pid);
+    }
+  });
+
+  // 首頁分區／收藏切換、分區插畫跳轉、心心收藏、一鍵計時與即時動態點擊
+  els.homeQuickSegment?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-home-quick]');
+    if (!btn) return;
+    const mode = btn.getAttribute('data-home-quick');
+    if (mode === 'districts' || mode === 'saved') {
+      state.homeQuickMode = mode;
+      renderHomeDashboard();
+    }
+  });
+
+  els.homeNearbyRefreshBtn?.addEventListener('click', () => {
+    syncParkingData({ forceRefreshInfo: false });
+  });
+
+  els.homeLiveUpdatesCard?.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-home-update-action]');
+    if (!row) return;
+    const act = row.getAttribute('data-home-update-action') || '';
+    if (act === 'tab:alerts') {
+      switchAppTab('alerts');
+    } else if (act.startsWith('focus-coords:')) {
+      const parts = act.slice('focus-coords:'.length).split(',');
+      const lat = Number(parts[0]);
+      const lon = Number(parts[1]);
+      const lbl = parts.slice(2).join(',') || '活動場館';
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        setDestination({ label: lbl, lat, lon, source: 'home_event' }, true);
+        switchAppTab('map');
+      }
+    }
+  });
+
   const handleHomeParkCardTap = (e) => {
+    const saveBtn = e.target.closest('[data-toggle-save-park]');
+    if (saveBtn) {
+      e.stopPropagation();
+      const pid = saveBtn.getAttribute('data-toggle-save-park');
+      const { savedIds, isSaved } = toggleSavedParkId(pid);
+      state.savedParkIds = savedIds;
+      renderHomeDashboard();
+      showFeedback(isSaved ? '❤️ 已加入首頁「收藏車場」。' : '已從收藏車場移除。');
+      return;
+    }
+    const timerBtn = e.target.closest('[data-start-timer-park]');
+    if (timerBtn) {
+      e.stopPropagation();
+      const pid = timerBtn.getAttribute('data-start-timer-park');
+      const park = [...state.carparks, ...state.streetMeters].find((p) => p.parkId === pid);
+      openTimerForPark(park);
+      return;
+    }
+    const distBtn = e.target.closest('[data-home-district]');
+    if (distBtn) {
+      const did = distBtn.getAttribute('data-home-district');
+      const d = HK_POPULAR_DISTRICTS.find((x) => x.id === did);
+      if (d) {
+        setDestination({ label: d.name, lat: d.lat, lon: d.lon, source: 'district' }, true);
+        switchAppTab('map');
+      }
+      return;
+    }
     const card = e.target.closest('[data-home-focus-park]');
     if (!card) return;
     const parkId = card.getAttribute('data-home-focus-park');
@@ -3194,8 +4006,193 @@ function bindEvents() {
     switchAppTab('map');
     setTimeout(() => focusParkOnMap(parkId), 120);
   };
+  els.homeQuickParkingRail?.addEventListener('click', handleHomeParkCardTap);
   els.homeNearbyCarousel?.addEventListener('click', handleHomeParkCardTap);
   els.homePerksList?.addEventListener('click', handleHomeParkCardTap);
+
+  // 首頁 Bento 右側實時空位卡跳轉
+  document.querySelectorAll('#tabPanelHome [data-home-action]').forEach((el) => {
+    if (el.closest('#homeUtilityGrid')) return;
+    el.addEventListener('click', () => {
+      const act = el.getAttribute('data-home-action') || '';
+      if (act.startsWith('cat:')) setActiveCategory(act.slice(4), { jumpToMap: true });
+      else if (act.startsWith('tab:')) switchAppTab(act.slice(4));
+    });
+  });
+
+  // 泊車計時器所有互動事件
+  els.timerParkPillBtn?.addEventListener('click', () => {
+    state.timerPickerOpen = !state.timerPickerOpen;
+    renderTimerTab();
+    if (state.timerPickerOpen) els.timerParkPickerInput?.focus();
+  });
+  els.timerPickerCloseBtn?.addEventListener('click', () => {
+    state.timerPickerOpen = false;
+    renderTimerTab();
+  });
+  els.timerParkPickerInput?.addEventListener('input', () => {
+    renderTimerParkPickerList();
+  });
+  els.timerParkPickerInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const customName = els.timerParkPickerInput.value.trim();
+      if (customName) {
+        state.timerSession = saveTimerSession({ ...state.timerSession, parkId: '', parkName: customName });
+        state.timerPickerOpen = false;
+        renderTimerTab();
+      }
+    }
+  });
+  els.timerParkPickerList?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-timer-pick-park]');
+    if (!btn) return;
+    const pid = btn.getAttribute('data-timer-pick-park');
+    const park = [...state.carparks, ...state.streetMeters].find((p) => p.parkId === pid);
+    if (park) {
+      openTimerForPark(park);
+    }
+  });
+
+  els.timerHistoryToggleBtn?.addEventListener('click', () => {
+    state.timerHistoryOpen = !state.timerHistoryOpen;
+    renderTimerHistory();
+  });
+  els.timerClearHistoryBtn?.addEventListener('click', () => {
+    state.timerHistory = clearTimerHistory();
+    renderTimerHistory();
+    showFeedback('已清除本機泊車計時紀錄。');
+  });
+
+  els.timerSetNowBtn?.addEventListener('click', () => {
+    const nowMs = Date.now();
+    state.timerSession = saveTimerSession({
+      ...state.timerSession,
+      startedAtMs: nowMs,
+      alertedWarning: false,
+      alertedExpired: false
+    });
+    renderTimerTab();
+  });
+  els.timerStartTimeInput?.addEventListener('change', () => {
+    const val = els.timerStartTimeInput.value;
+    if (!val || !val.includes(':')) return;
+    const [hh, mm] = val.split(':').map(Number);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return;
+    const d = new Date();
+    d.setHours(hh, mm, 0, 0);
+    // 若設定時間比現在晚超過 2 小時，視為尋晚入閘
+    if (d.getTime() > Date.now() + 2 * 3600 * 1000) {
+      d.setDate(d.getDate() - 1);
+    }
+    state.timerSession = saveTimerSession({
+      ...state.timerSession,
+      startedAtMs: d.getTime(),
+      alertedWarning: false,
+      alertedExpired: false
+    });
+    renderTimerTab();
+  });
+
+  els.timerRateInput?.addEventListener('input', () => {
+    const n = Math.max(0, Math.min(300, Number(els.timerRateInput.value) || 0));
+    state.timerSession = saveTimerSession({ ...state.timerSession, hourlyRateHkd: n });
+    tickParkingTimer();
+  });
+  els.timerFreeHoursBar?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-timer-free]');
+    if (!btn) return;
+    const hrs = Number(btn.getAttribute('data-timer-free')) || 0;
+    state.timerSession = saveTimerSession({ ...state.timerSession, freeHours: hrs });
+    renderTimerTab();
+  });
+  els.timerDurationBar?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-timer-mins]');
+    if (!btn) return;
+    const mins = Number(btn.getAttribute('data-timer-mins')) || 120;
+    state.timerSession = saveTimerSession({
+      ...state.timerSession,
+      durationMins: mins,
+      alertedWarning: false,
+      alertedExpired: false
+    });
+    renderTimerTab();
+  });
+  els.timerModeStopwatchBtn?.addEventListener('click', () => {
+    state.timerSession = saveTimerSession({ ...state.timerSession, mode: 'stopwatch' });
+    renderTimerTab();
+  });
+  els.timerModeCountdownBtn?.addEventListener('click', () => {
+    state.timerSession = saveTimerSession({
+      ...state.timerSession,
+      mode: 'countdown',
+      alertedWarning: false,
+      alertedExpired: false
+    });
+    renderTimerTab();
+  });
+
+  els.timerPrimaryActionBtn?.addEventListener('click', () => {
+    const s = state.timerSession;
+    if (s.running) {
+      const st = computeTimerStatus(s);
+      const now = new Date();
+      const dateLabel = `${now.getMonth() + 1}月${now.getDate()}日 ${formatClockHHMM(s.startedAtMs || Date.now())}`;
+      state.timerHistory = appendTimerHistory({
+        parkName: s.parkName || '停車場',
+        dateLabel,
+        durationLabel: formatHhMmSs(st.elapsedSec),
+        estimatedFeeHkd: st.estimatedFeeHkd,
+        spotNote: s.spotNote || ''
+      });
+      state.timerSession = saveTimerSession({
+        ...s,
+        running: false,
+        startedAtMs: null,
+        alertedWarning: false,
+        alertedExpired: false
+      });
+      state.timerHistoryOpen = true;
+      renderTimerTab();
+      showFeedback(`✅ 已結束計時並紀錄（預估泊車費 $${st.estimatedFeeHkd}）。`);
+    } else {
+      const startMs = Number.isFinite(s.startedAtMs) ? s.startedAtMs : Date.now();
+      state.timerSession = saveTimerSession({
+        ...s,
+        running: true,
+        startedAtMs: startMs,
+        alertedWarning: false,
+        alertedExpired: false
+      });
+      renderTimerTab();
+      showFeedback(`⏱️ 已開始為「${s.parkName}」計時！`);
+    }
+  });
+
+  els.timerSpotNoteInput?.addEventListener('input', () => {
+    state.timerSession = saveTimerSession({
+      ...state.timerSession,
+      spotNote: els.timerSpotNoteInput.value.trim()
+    });
+  });
+  els.timerSpotPhotoInput?.addEventListener('change', async () => {
+    const file = els.timerSpotPhotoInput.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressSpotPhotoFile(file);
+      state.timerSession = saveTimerSession({ ...state.timerSession, spotPhotoDataUrl: dataUrl });
+      renderTimerTab();
+      showFeedback('📸 已儲存泊車位置相片於手機本機！');
+    } catch {
+      showFeedback('無法處理相片，請重試。', true);
+    } finally {
+      els.timerSpotPhotoInput.value = '';
+    }
+  });
+  els.timerSpotPhotoClearBtn?.addEventListener('click', () => {
+    state.timerSession = saveTimerSession({ ...state.timerSession, spotPhotoDataUrl: '' });
+    renderTimerTab();
+  });
 
   if (els.perkSearchInput) {
     els.perkSearchInput.addEventListener('input', () => {
@@ -3515,8 +4512,11 @@ function initApp() {
     destination: state.destination,
     radiusKm: state.radiusKm,
     onSelectDestination: handleMapDestinationPick,
-    onScrollToCard: scrollToCarparkCard
+    onScrollToCard: scrollToCarparkCard,
+    onStartTimerForPark: openTimerForPark,
+    onMarkerSelected: handleMapMarkerSelected
   });
+  renderTimerTab();
   if (bootSkin.isLight) {
     setParkingMapTileStyle('modern_light');
   }

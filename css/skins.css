@@ -242,6 +242,10 @@
 [data-skin="daylight"] .skin-panel .text-white,
 [data-skin="daylight"] .skin-card .text-white,
 [data-skin="daylight"] .skin-subbox .text-white,
+[data-skin="daylight"] .map-deck-card .text-white,
+[data-skin="daylight"] .photo-park-card .text-white,
+[data-skin="daylight"] .district-art-card .text-white,
+[data-skin="daylight"] .home-search-pill .text-white,
 [data-skin="daylight"] .text-slate-50,
 [data-skin="daylight"] .text-slate-100,
 [data-skin="daylight"] .text-slate-200 {
@@ -301,7 +305,9 @@
 [data-skin="daylight"] .text-rose-200,
 [data-skin="daylight"] .text-rose-300,
 [data-skin="daylight"] .text-rose-400 { color: #be123c !important; }
+[data-skin="daylight"] .text-fuchsia-300 { color: #a21caf !important; }
 [data-skin="daylight"] .bg-slate-800,
+[data-skin="daylight"] .bg-slate-800\/80,
 [data-skin="daylight"] .bg-slate-900 {
   background-color: #e2e8f0 !important;
   border-color: #cbd5e1 !important;
@@ -310,7 +316,15 @@
 [data-skin="daylight"] .skin-btn-primary *,
 [data-skin="daylight"] .skin-seg-active,
 [data-skin="daylight"] .skin-seg-active *,
-[data-skin="daylight"] .skin-top-pill {
+[data-skin="daylight"] .skin-top-pill,
+[data-skin="daylight"] .floating-timer-pill,
+[data-skin="daylight"] .floating-timer-pill *,
+[data-skin="daylight"] .timer-cta-btn,
+[data-skin="daylight"] .timer-cta-btn *,
+[data-skin="daylight"] .photo-heart-btn,
+[data-skin="daylight"] #timerSpotPhotoClearBtn,
+[data-skin="daylight"] .photo-park-media .text-white\/85,
+[data-skin="daylight"] .map-deck-thumb .text-white\/85 {
   color: #ffffff !important;
 }
 
@@ -1132,21 +1146,38 @@ button.map-mode-pill__btn.is-active[type] {
    底部 5 分頁導航列 + 地圖分類膠囊 + 首頁 8 宮格與橫滑卡
    ========================================================================== */
 .safe-bottom-tabs {
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6.15rem + env(safe-area-inset-bottom));
 }
 
+/* iOS 懸浮毛玻璃膠囊底部導航列 (Floating Glass Dock) */
 .app-bottom-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 45;
+  padding: 0 12px max(10px, env(safe-area-inset-bottom)) 12px;
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.28) 0%, transparent 100%);
+}
+[data-skin="daylight"] .app-bottom-nav {
+  background: linear-gradient(to top, rgba(241, 245, 249, 0.85) 0%, transparent 100%);
+}
+
+.app-dock-pill {
+  pointer-events: auto;
+  padding: 4px;
+  border-radius: 999px;
   background: var(--skin-header-bg);
-  border-top: 1px solid var(--skin-panel-border);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  padding-top: 0.35rem;
-  padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+  border: 1px solid var(--skin-panel-border);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+[data-skin="daylight"] .app-dock-pill {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 .app-tab-btn,
@@ -1157,8 +1188,8 @@ button.app-tab-btn[type] {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 5px 4px;
-  border-radius: var(--skin-radius-ctrl);
+  padding: 6px 4px;
+  border-radius: 999px;
   color: #94a3b8;
   font-size: 10.5px;
   font-weight: 700;
@@ -1172,6 +1203,17 @@ button.app-tab-btn.is-active[type] {
   color: var(--skin-accent) !important;
   background: var(--skin-accent-soft) !important;
   font-weight: 800;
+}
+
+.app-tab-dot {
+  position: absolute;
+  top: 5px;
+  right: 22%;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
 }
 
 [data-skin="daylight"] .app-tab-btn {
@@ -1269,4 +1311,296 @@ button.home-grid-btn[type] {
 .home-nearby-card {
   scroll-snap-align: start;
   flex: 0 0 215px;
+}
+
+/* ==========================================================================
+   InPark 級視覺升級：首頁實景相片卡、熱門分區插畫卡、地圖底部滑動卡、泊車計時器與波形動畫
+   ========================================================================== */
+.home-search-pill {
+  border-radius: 999px;
+  background: var(--skin-card-bg);
+  border: 1px solid var(--skin-card-border);
+  box-shadow: var(--skin-panel-shadow);
+}
+
+.home-segment-pill {
+  border-radius: 999px;
+  background: var(--skin-panel-bg);
+  border: 1px solid var(--skin-panel-border);
+}
+
+.home-segment-btn,
+button.home-segment-btn[type] {
+  padding: 7px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #94a3b8;
+  background: transparent;
+  border: none;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+.home-segment-btn.is-active,
+button.home-segment-btn.is-active[type] {
+  background: var(--skin-accent-soft);
+  color: var(--skin-accent) !important;
+  box-shadow: inset 0 0 0 1px var(--skin-accent);
+}
+[data-skin="daylight"] .home-segment-btn {
+  color: #64748b;
+}
+
+.district-art-card {
+  scroll-snap-align: start;
+  flex: 0 0 198px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.district-art-thumb {
+  width: 198px;
+  height: 112px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--skin-card-border);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.photo-park-card {
+  scroll-snap-align: start;
+  flex: 0 0 236px;
+}
+.photo-park-media {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #0c4a6e 100%);
+  border: 1px solid var(--skin-card-border);
+}
+.photo-park-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-park-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.86);
+  color: #ffffff !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+[data-skin="daylight"] .photo-park-pill {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+.photo-heart-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
+}
+.photo-heart-btn.is-saved {
+  background: rgba(225, 29, 72, 0.9);
+  border-color: #fda4af;
+}
+
+/* 地圖底部實景相片橫滑預覽卡 */
+.map-bottom-deck {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 2px 1px 4px 1px;
+}
+.map-deck-card {
+  scroll-snap-align: center;
+  flex: 0 0 calc(100% - 26px);
+  max-width: 380px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--skin-card-bg);
+  border: 1.5px solid var(--skin-card-border);
+  box-shadow: var(--skin-panel-shadow);
+  transition: border-color 0.18s ease, transform 0.15s ease;
+}
+.map-deck-card.is-selected {
+  border-color: var(--skin-accent);
+  box-shadow: 0 0 0 1px var(--skin-accent), var(--skin-panel-shadow);
+}
+.map-deck-thumb {
+  width: 84px;
+  height: 70px;
+  border-radius: 11px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #1e293b 0%, #1d4ed8 100%);
+  position: relative;
+}
+.map-deck-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 地圖價錢膠囊右側空位小圓點與 EV 角標 */
+.hk-pin-pill--rate-rich {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+.hk-pin-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.hk-pin-status-dot--green { background: #10b981; }
+.hk-pin-status-dot--amber { background: #f59e0b; }
+.hk-pin-status-dot--red { background: #e11d48; }
+.hk-pin-status-dot--blue { background: #2563eb; }
+.hk-pin-status-dot--meter { background: #06b6d4; }
+.hk-pin-status-dot--gray { background: #94a3b8; }
+
+.hk-map-popup__photo {
+  width: 100%;
+  height: 92px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+  margin-bottom: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* 全站懸浮計時條 */
+.floating-timer-pill {
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  color: #ffffff !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.35);
+}
+.floating-timer-pill.is-urgent {
+  background: linear-gradient(135deg, #9f1239 0%, #be123c 100%);
+  border-color: #fda4af;
+}
+
+/* 泊車計時器大錶盤與 32 條動態波形刻度 */
+.timer-clock-hero {
+  font-size: clamp(2.65rem, 11vw, 3.5rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: #ffffff;
+}
+[data-skin="daylight"] .timer-clock-hero {
+  color: #0f172a;
+}
+.timer-clock-hero.is-urgent {
+  color: #f43f5e !important;
+}
+
+.timer-waveform {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 6px;
+}
+.timer-wave-bar {
+  width: 3px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.28);
+  transition: background 0.25s ease, transform 0.25s ease;
+}
+.timer-wave-bar.is-lit {
+  background: var(--skin-accent);
+}
+.timer-wave-bar.is-urgent {
+  background: #f43f5e;
+}
+
+.timer-chip,
+button.timer-chip[type] {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border: 1px solid transparent;
+}
+[data-skin="daylight"] .timer-chip {
+  color: #475569;
+  background: #f1f5f9;
+}
+.timer-chip.is-active,
+button.timer-chip.is-active[type] {
+  background: var(--skin-accent) !important;
+  color: var(--skin-accent-fg) !important;
+}
+
+.timer-mode-icon,
+button.timer-mode-icon[type] {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background: transparent;
+  border: none;
+  opacity: 0.65;
+  transition: all 0.15s ease;
+}
+.timer-mode-icon.is-active,
+button.timer-mode-icon.is-active[type] {
+  background: var(--skin-accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--skin-accent);
+  opacity: 1;
+}
+
+.timer-cta-btn,
+button.timer-cta-btn[type] {
+  border-radius: 999px;
+  background: #0f172a;
+  color: #ffffff !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.35);
+}
+[data-skin="daylight"] .timer-cta-btn {
+  background: #0f172a;
+  color: #ffffff !important;
+}
+.timer-cta-btn.is-running,
+button.timer-cta-btn.is-running[type] {
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
+  border-color: #fda4af !important;
 }

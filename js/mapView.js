@@ -62,7 +62,9 @@ let currentMapState = {
   pendingViewportRefresh: false,
   suppressMovePrompt: false,
   onSelectDestination: null,
-  onScrollToCard: null
+  onScrollToCard: null,
+  onStartTimerForPark: null,
+  onMarkerSelected: null
 };
 
 let reverseGeocodeReqId = 0;
@@ -719,8 +721,16 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
     ? `${currentMapState.arrivalMode === 'scheduled' ? currentMapState.arrivalSlotLabel || '預計時段' : '同日同時段'}：估剩 ${pred.avgVacancy} ${park.isStreetMeter ? '吉錶' : '位'}｜滿座風險 ${pred.fullProbPct}%${pred.sourceNote ? `（${pred.sourceNote}）` : ''}`
     : '';
 
+  const photoHtml = park.photoUrl
+    ? `<img src="${escapeHtml(park.photoUrl)}" alt="${escapeHtml(park.name)}" loading="lazy" class="hk-map-popup__photo" onerror="this.remove()" />`
+    : '';
+  const timerBtn = !park.isToiletPoi
+    ? `<button type="button" data-map-start-timer="${escapeHtml(park.parkId)}" class="hk-map-popup__btn hk-map-popup__btn--sec" title="為此車場啟動泊車計時器">⏱️ 計時</button>`
+    : thirdActionBtn;
+
   return `
     <div class="hk-map-popup">
+      ${photoHtml}
       <div class="hk-map-popup__head">
         <div class="hk-map-popup__title-wrap">
           ${isTopPick ? `<span class="hk-map-popup__crown">${escapeHtml(topCrownText)}</span>` : ''}
@@ -749,7 +759,7 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
       <div class="hk-map-popup__actions">
         <a href="${escapeHtml(amapHref)}" ${amapTargetAttrs} class="hk-map-popup__btn hk-map-popup__btn--primary">高德路線</a>
         <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" class="hk-map-popup__btn hk-map-popup__btn--sec">Google</a>
-        ${thirdActionBtn}
+        ${timerBtn}
       </div>
     </div>
   `;
@@ -925,11 +935,25 @@ function renderViewportClustersAndMarkers() {
         currentMapState.labelMode === 'rate'
           ? buildRatePill(park)
           : buildVacancyPill(park, isTopPick);
-      const pillHtml = pill
-        ? `<span class="hk-pin-pill hk-pin-pill--${pill.pillTone}">${escapeHtml(
+      let pillHtml = '';
+      if (pill) {
+        if (currentMapState.labelMode === 'rate' && pill.pillTone === 'rate') {
+          const evBolt = park.hasEvCharging ? '⚡' : '';
+          const dotTone =
+            toneKey === 'red' || toneKey === 'amber' || toneKey === 'green' || toneKey === 'meter'
+              ? toneKey
+              : toneKey === 'top'
+                ? 'green'
+                : 'blue';
+          pillHtml = `<span class="hk-pin-pill hk-pin-pill--rate-rich">${evBolt}${escapeHtml(
             pill.text
-          )}</span>`
-        : '';
+          )}<span class="hk-pin-status-dot hk-pin-status-dot--${dotTone}"></span></span>`;
+        } else {
+          pillHtml = `<span class="hk-pin-pill hk-pin-pill--${pill.pillTone}">${escapeHtml(
+            pill.text
+          )}</span>`;
+        }
+      }
       const compactName = formatCompactParkName(park.name);
 
       icon = L.divIcon({
@@ -964,12 +988,23 @@ function renderViewportClustersAndMarkers() {
       }
     );
 
+    marker.on('click', () => {
+      if (typeof currentMapState.onMarkerSelected === 'function') {
+        currentMapState.onMarkerSelected(park);
+      }
+    });
+
     marker.addTo(markersLayerGroup);
     markerByParkId.set(park.parkId, marker);
     renderedInteractiveTargets.push({
       lat: park.latitude,
       lon: park.longitude,
-      activate: () => marker.openPopup()
+      activate: () => {
+        marker.openPopup();
+        if (typeof currentMapState.onMarkerSelected === 'function') {
+          currentMapState.onMarkerSelected(park);
+        }
+      }
     });
   }
 }
@@ -1186,6 +1221,16 @@ function ensureMapInstance() {
 
   // 代理氣泡內「詳情 ↓」與「設此處為目的地搵位」按鈕點擊
   container.addEventListener('click', (e) => {
+    const startTimerBtn = e.target.closest('[data-map-start-timer]');
+    if (startTimerBtn) {
+      const parkId = startTimerBtn.getAttribute('data-map-start-timer');
+      if (parkId && typeof currentMapState.onStartTimerForPark === 'function') {
+        const park = currentMapState.allItemsById.get(parkId);
+        if (park) currentMapState.onStartTimerForPark(park);
+      }
+      return;
+    }
+
     const jumpBtn = e.target.closest('[data-map-jump-card]');
     if (jumpBtn) {
       const parkId = jumpBtn.getAttribute('data-map-jump-card');
@@ -1240,11 +1285,20 @@ function ensureMapInstance() {
   return mapInstance;
 }
 
-export function initParkingMap({ destination, radiusKm, onSelectDestination, onScrollToCard }) {
+export function initParkingMap({
+  destination,
+  radiusKm,
+  onSelectDestination,
+  onScrollToCard,
+  onStartTimerForPark,
+  onMarkerSelected
+}) {
   currentMapState.destination = destination;
   currentMapState.radiusKm = radiusKm || 1;
   currentMapState.onSelectDestination = onSelectDestination;
   currentMapState.onScrollToCard = onScrollToCard;
+  currentMapState.onStartTimerForPark = onStartTimerForPark || null;
+  currentMapState.onMarkerSelected = onMarkerSelected || null;
 
   syncToolbarButtonsUi();
   syncLabelModeUi();

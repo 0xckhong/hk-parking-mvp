@@ -116,8 +116,25 @@
   <!-- 主內容區（5 分頁容器，預設直入「地圖」頁） -->
   <main class="max-w-lg mx-auto px-3.5 pt-2.5 safe-bottom-tabs space-y-2.5">
 
+    <!-- 全站懸浮泊車計時條（當計時器運行中且不在計時分頁時顯示，隨時掌握已泊時間及估算費用） -->
+    <button
+      id="floatingTimerBar"
+      type="button"
+      class="hidden w-full floating-timer-pill px-3.5 py-2 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition"
+    >
+      <div class="min-w-0 flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+        <span id="floatingTimerClock" class="text-sm font-black skin-num shrink-0">00:00:00</span>
+        <span id="floatingTimerParkName" class="text-xs font-bold truncate opacity-90"></span>
+      </div>
+      <div class="shrink-0 flex items-center gap-1.5">
+        <span id="floatingTimerFee" class="px-2 py-0.5 rounded-full text-[11px] font-extrabold skin-num bg-white/15">$0</span>
+        <span class="text-xs font-bold opacity-80">›</span>
+      </div>
+    </button>
+
     <!-- ===================================================================
-         TAB 1: 🗺️ 地圖（預設開啟首屏：懸浮搜尋 + 8 大分類膠囊 + 分層聚類地圖 + 按需列表）
+         TAB 1: 🗺️ 地圖（預設開啟首屏：懸浮搜尋 + 8 大分類膠囊 + 分層聚類地圖 + 實景預覽橫滑卡）
          =================================================================== -->
     <div id="tabPanelMap" data-tab-panel="map" class="space-y-2">
       <!-- A. 精簡搜尋欄、快捷動作與雙摺疊抽屜 -->
@@ -374,6 +391,11 @@
         </div>
       </section>
 
+      <!-- C2. 地圖底部實景相片橫滑預覽卡（單手左右掃對比最近實時車場：真入口相＋空位＋時租＋免泊＋一鍵導航／開計時器） -->
+      <section id="mapBottomDeckWrap" class="hidden space-y-1.5">
+        <div id="mapBottomDeck" class="map-bottom-deck no-scrollbar"></div>
+      </section>
+
       <!-- D. 精簡統計列 + 按需展開列表／語音 AI 快捷列 -->
       <div class="space-y-2">
         <div class="flex items-center justify-between px-1 text-[11px] text-slate-400 gap-2">
@@ -420,26 +442,108 @@
     </div>
 
     <!-- ===================================================================
-         TAB 2: 🏠 首頁（8 大司機快捷宮格 + 免費語音 AI 入口 + 附近橫滑卡 + 商場免泊優惠專區）
+         TAB 2: 🏠 首頁（InPark 風格極簡主控台：實時數據 Bento 雙卡 + 熱門分區插畫 + 實景相片附近車場 + 即時動態 + 免泊速查）
          =================================================================== -->
-    <div id="tabPanelHome" data-tab-panel="home" class="hidden space-y-3">
-      <!-- 目的地快速跳轉搜尋卡 -->
-      <section class="skin-panel p-3 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-[11px] text-slate-400 font-semibold">目前鎖定目的地</div>
-          <div id="homeDestTitle" class="text-sm font-extrabold text-white truncate mt-0.5">載入中...</div>
+    <div id="tabPanelHome" data-tab-panel="home" class="hidden space-y-3.5">
+      <!-- 1. 標題＋極簡膠囊搜尋欄 -->
+      <section class="space-y-2.5 pt-0.5">
+        <div class="flex items-end justify-between gap-2 px-0.5">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">HK PARKING · 全港實時雷達</div>
+            <h2 class="text-xl font-black tracking-tight text-white leading-tight mt-0.5">搵位更聰明，泊車零盲摸</h2>
+          </div>
+          <span id="homeDestTitle" class="hidden"></span>
         </div>
+
         <button
           id="homeJumpSearchBtn"
           type="button"
-          class="skin-btn-secondary shrink-0 px-3 py-2 text-xs font-extrabold flex items-center gap-1.5"
+          class="home-search-pill w-full px-4 py-3 flex items-center justify-between gap-2.5 text-left active:scale-[0.99] transition"
         >
-          <span>🔍</span>
-          <span>轉目的地 / 地圖</span>
+          <span class="flex items-center gap-2.5 min-w-0">
+            <span class="text-base" style="color: var(--skin-accent)">🔍</span>
+            <span id="homeSearchPillLabel" class="text-sm font-bold text-slate-300 truncate">想去邊度泊車？（搜商場・街名・貼 Google 連結）</span>
+          </span>
+          <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0" style="background: var(--skin-accent-soft); color: var(--skin-accent)">地圖</span>
         </button>
       </section>
 
-      <!-- 免費廣東話語音 AI 泊車助手 Hero Card（零 PRO 課金牆） -->
+      <!-- 2. 雙欄即時數據信心 Bento 卡（全港資料庫 + 實時空位運作中） -->
+      <section class="grid grid-cols-12 gap-2.5">
+        <div class="col-span-7 skin-panel p-3 flex flex-col justify-between gap-2.5">
+          <div class="flex items-center gap-2.5">
+            <span class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0" style="background: var(--skin-accent-soft); color: var(--skin-accent)">🅿️</span>
+            <div class="min-w-0">
+              <div class="text-[10.5px] text-slate-400 font-bold">全港資料庫</div>
+              <div class="flex items-baseline gap-1">
+                <span id="homeBentoDbCount" class="text-lg font-black text-white skin-num">1,717</span>
+                <span class="text-[11px] text-slate-400 font-semibold">車場</span>
+              </div>
+            </div>
+          </div>
+          <div class="pt-2 flex items-center gap-2.5" style="border-top: 1px solid var(--skin-panel-border)">
+            <span class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 bg-cyan-500/15 text-cyan-400">📍</span>
+            <div class="min-w-0">
+              <div class="text-[10.5px] text-slate-400 font-bold">全港雷達錶位</div>
+              <div class="flex items-baseline gap-1">
+                <span id="homeBentoMeterCount" class="text-base font-black text-white skin-num">1,126</span>
+                <span class="text-[11px] text-slate-400 font-semibold">組路段</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-home-action="cat:carpark"
+          class="col-span-5 skin-panel p-3 text-left flex flex-col justify-between active:scale-[0.98] transition"
+        >
+          <div class="flex items-center gap-1.5">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span class="text-[11px] font-bold text-slate-400">實時空位</span>
+          </div>
+          <div class="my-1">
+            <div id="homeBentoLiveCount" class="text-2xl font-black text-emerald-400 skin-num leading-none">490+</div>
+            <div class="text-[11px] text-slate-400 font-semibold mt-1">即時數據車場</div>
+          </div>
+          <div id="homeBentoPhotoCount" class="text-[10px] font-bold text-sky-400 skin-num">含 560+ 實景入口相 ›</div>
+        </button>
+      </section>
+
+      <!-- 3. QUICK PARKING：熱門分區插畫卡 / 收藏車場 切換橫滑區 -->
+      <section class="space-y-2.5">
+        <div class="flex items-center justify-between px-0.5">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">快速搵位 · QUICK PARKING</span>
+          <button id="homeViewAllMapBtn" type="button" class="text-xs font-bold hover:underline" style="color: var(--skin-accent)">開地圖睇全部 →</button>
+        </div>
+
+        <div id="homeQuickSegment" class="home-segment-pill p-1 grid grid-cols-2 gap-1" role="tablist">
+          <button type="button" data-home-quick="districts" class="home-segment-btn is-active" aria-selected="true">🏙️ 熱門分區</button>
+          <button type="button" data-home-quick="saved" class="home-segment-btn" aria-selected="false">❤️ 收藏車場</button>
+        </div>
+
+        <div id="homeQuickParkingRail" class="home-nearby-scroll no-scrollbar"></div>
+      </section>
+
+      <!-- 4. NEARBY：附近實景相片車場橫滑卡（直連 data.gov.hk 真實入口相 + 一鍵開計時器） -->
+      <section class="space-y-2">
+        <div class="flex items-center justify-between px-0.5">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">附近精選 · NEARBY</span>
+          <button id="homeNearbyRefreshBtn" type="button" class="text-xs font-bold flex items-center gap-1" style="color: var(--skin-accent)">↻ 刷新附近</button>
+        </div>
+        <div id="homeNearbyCarousel" class="home-nearby-scroll no-scrollbar"></div>
+      </section>
+
+      <!-- 5. 即時活動爆場預警 & 運輸署路況速報 -->
+      <section class="space-y-2">
+        <div class="flex items-center justify-between px-0.5">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">即時車主動態 · LIVE UPDATES</span>
+          <button type="button" data-home-action="tab:alerts" class="text-xs font-bold hover:underline" style="color: var(--skin-accent)">全部通報 →</button>
+        </div>
+        <div id="homeLiveUpdatesCard" class="skin-panel divide-y divide-white/10 overflow-hidden"></div>
+      </section>
+
+      <!-- 6. 免費廣東話語音 AI 泊車助手 Hero Card -->
       <button
         id="homeVoiceAiHero"
         type="button"
@@ -458,7 +562,7 @@
         <span class="text-slate-400 text-base font-bold shrink-0">›</span>
       </button>
 
-      <!-- 8 大司機實用功能宮格 -->
+      <!-- 7. 8 大司機實用功能宮格 -->
       <section class="grid grid-cols-4 gap-2" id="homeUtilityGrid">
         <button type="button" data-home-action="cat:carpark" class="home-grid-btn">
           <span class="home-grid-icon bg-sky-500/15 text-sky-400">🏢</span>
@@ -484,9 +588,9 @@
           <span class="home-grid-icon bg-indigo-500/15 text-indigo-400">🌙</span>
           <span class="text-xs font-extrabold text-slate-100">免錶泊街</span>
         </button>
-        <button type="button" data-home-action="tab:alerts" class="home-grid-btn">
-          <span class="home-grid-icon bg-red-500/15 text-red-400">⚠️</span>
-          <span class="text-xs font-extrabold text-slate-100">抄牌報料</span>
+        <button type="button" data-home-action="tab:timer" class="home-grid-btn">
+          <span class="home-grid-icon bg-cyan-500/15 text-cyan-400">⏱️</span>
+          <span class="text-xs font-extrabold text-slate-100">泊車計時</span>
         </button>
         <button type="button" data-home-action="cat:ev" class="home-grid-btn">
           <span class="home-grid-icon bg-amber-500/15 text-amber-400">⚡</span>
@@ -494,16 +598,7 @@
         </button>
       </section>
 
-      <!-- 附近精選車場（橫向滑動快覽：包埋即時空位＋時租＋步程＋難度） -->
-      <section class="space-y-2">
-        <div class="flex items-center justify-between px-1">
-          <span class="text-sm font-extrabold text-white">附近精選車場</span>
-          <button id="homeViewAllMapBtn" type="button" class="text-xs font-bold hover:underline" style="color: var(--skin-accent)">地圖查看全部 →</button>
-        </div>
-        <div id="homeNearbyCarousel" class="home-nearby-scroll no-scrollbar"></div>
-      </section>
-
-      <!-- 商場免費泊車優惠速查（可搜尋全港 200+ 商場免泊門檻＋即時空位） -->
+      <!-- 8. 商場免費泊車優惠速查（可搜尋全港 200+ 商場免泊門檻＋即時空位） -->
       <section id="homePerksSection" class="skin-panel p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -519,6 +614,173 @@
           class="skin-input w-full min-h-[38px] px-3 text-slate-100 placeholder-slate-500 text-xs"
         />
         <div id="homePerksList" class="space-y-2"></div>
+      </section>
+    </div>
+
+    <!-- ===================================================================
+         TAB NEW: ⏱️ 泊車計時器（實時跳錶估費 + 咪錶/免泊倒數 + 記低樓層柱號及影相搵返部車）
+         =================================================================== -->
+    <div id="tabPanelTimer" data-tab-panel="timer" class="hidden space-y-3">
+      <!-- 頂部：已選車場膠囊 + 歷史紀錄按鈕 -->
+      <div class="flex items-center gap-2">
+        <button
+          id="timerParkPillBtn"
+          type="button"
+          class="skin-panel flex-1 min-w-0 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:scale-[0.99] transition"
+        >
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="text-base shrink-0" style="color: var(--skin-accent)">📍</span>
+            <span id="timerParkNameText" class="text-sm font-extrabold text-white truncate">自訂停車場 / 路邊咪錶</span>
+          </span>
+          <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs shrink-0" style="background: var(--skin-accent-soft); color: var(--skin-accent)">✎</span>
+        </button>
+        <button
+          id="timerHistoryToggleBtn"
+          type="button"
+          class="skin-panel w-11 h-11 flex items-center justify-center text-base shrink-0 active:scale-[0.96] transition"
+          title="查看歷史泊車及開支紀錄"
+          aria-label="查看歷史泊車紀錄"
+        >🕒</button>
+      </div>
+
+      <!-- 展開：快速揀附近停車場／手動改名 -->
+      <section id="timerParkPickerDrawer" class="hidden skin-panel p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-extrabold text-white">揀選目前停泊車場（自動帶入時租）</span>
+          <button id="timerPickerCloseBtn" type="button" class="text-xs text-slate-400 font-bold">收起 ✕</button>
+        </div>
+        <input
+          id="timerParkPickerInput"
+          type="search"
+          placeholder="輸入或搜尋車場名（如：圓方北、又一城、東薈城）"
+          class="skin-input w-full min-h-[38px] px-3 text-xs text-slate-100"
+        />
+        <div id="timerParkPickerList" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
+      </section>
+
+      <!-- 中央巨型數字計時錶盤 + 波形動畫 + 實時估算費用 -->
+      <section class="skin-panel px-4 py-6 text-center space-y-3">
+        <div id="timerClockDisplay" class="timer-clock-hero skin-num">00:00:00</div>
+        <div id="timerClockSubtitle" class="text-xs font-bold uppercase tracking-wider text-slate-400">已停泊時間</div>
+
+        <!-- 32 條 InPark 風格波形動態刻度 -->
+        <div id="timerWaveformBars" class="timer-waveform" aria-hidden="true"></div>
+
+        <!-- 實時跳錶估費 & 跳下一個鐘倒數 -->
+        <div id="timerLiveCostRow" class="flex items-center justify-center gap-2 flex-wrap pt-1">
+          <span id="timerLiveCostBadge" class="px-3 py-1 rounded-full text-xs font-extrabold skin-num bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">預估費用 $0</span>
+          <span id="timerNextHourBadge" class="px-3 py-1 rounded-full text-xs font-bold skin-num bg-slate-800/80 text-slate-300 border border-white/10">未開始計時</span>
+        </div>
+      </section>
+
+      <!-- 入閘時間 / 時租 / 免泊時數 / 倒數分鐘 設定卡 -->
+      <section class="skin-panel divide-y divide-white/10 overflow-hidden text-xs">
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">入閘時間</span>
+          <div class="flex items-center gap-2">
+            <input id="timerStartTimeInput" type="time" class="skin-input px-2.5 py-1 text-xs font-extrabold skin-num text-white" />
+            <button id="timerSetNowBtn" type="button" class="skin-btn-secondary px-2 py-1 text-[11px] font-bold">現在</button>
+          </div>
+        </div>
+
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">時租收費</span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-slate-400 font-bold">$</span>
+            <input id="timerRateInput" type="number" min="0" max="300" step="1" value="24" class="skin-input w-20 px-2.5 py-1 text-xs font-extrabold skin-num text-white text-right" />
+            <span class="text-slate-400 font-bold">/ hr</span>
+          </div>
+        </div>
+
+        <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">消費免泊</span>
+          <div id="timerFreeHoursBar" class="flex items-center gap-1">
+            <button type="button" data-timer-free="0" class="timer-chip is-active">無</button>
+            <button type="button" data-timer-free="1" class="timer-chip">1hr</button>
+            <button type="button" data-timer-free="2" class="timer-chip">2hr</button>
+            <button type="button" data-timer-free="3" class="timer-chip">3hr</button>
+            <button type="button" data-timer-free="4" class="timer-chip">4hr</button>
+          </div>
+        </div>
+
+        <div id="timerDurationRow" class="hidden px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">倒數時限</span>
+          <div id="timerDurationBar" class="flex items-center gap-1">
+            <button type="button" data-timer-mins="30" class="timer-chip">30分</button>
+            <button type="button" data-timer-mins="60" class="timer-chip">1hr</button>
+            <button type="button" data-timer-mins="120" class="timer-chip is-active">2hr</button>
+            <button type="button" data-timer-mins="180" class="timer-chip">3hr</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模式切換 (正計時 / 倒數提醒) + 巨型開始／結束膠囊大按鈕 -->
+      <div class="flex items-center gap-2.5">
+        <div class="skin-panel p-1 inline-flex items-center gap-1 rounded-full shrink-0" role="group" aria-label="計時器模式">
+          <button id="timerModeStopwatchBtn" type="button" class="timer-mode-icon is-active" title="正計時跳錶估費">⏱️</button>
+          <button id="timerModeCountdownBtn" type="button" class="timer-mode-icon" title="倒數到期提醒（咪錶／免泊）">⏳</button>
+        </div>
+        <button
+          id="timerPrimaryActionBtn"
+          type="button"
+          class="timer-cta-btn flex-1 min-h-[48px] px-5 text-sm font-black flex items-center justify-center gap-2 active:scale-[0.98] transition"
+        >
+          <span>▶</span>
+          <span id="timerPrimaryActionLabel">開始泊車計時</span>
+        </button>
+      </div>
+
+      <!-- 防失憶搵車位卡：記錄樓層／柱號 + 影低柱位相存本機 + 一鍵導航返車場 -->
+      <section class="skin-panel p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-sm font-extrabold text-white">📸 記低泊車位置（防失憶搵車）</div>
+            <div class="text-[11px] text-slate-400">寫低樓層柱號或影張相，純存手機本機免上雲</div>
+          </div>
+          <a
+            id="timerFindCarLink"
+            href="#"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="hidden skin-btn-secondary px-2.5 py-1.5 text-[11px] font-bold shrink-0"
+          >🧭 搵返部車</a>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input
+            id="timerSpotNoteInput"
+            type="text"
+            maxlength="50"
+            placeholder="例：B2 區 14 號柱、近 C 𨋢口"
+            class="skin-input flex-1 min-h-[38px] px-3 text-xs text-slate-100"
+          />
+          <label
+            for="timerSpotPhotoInput"
+            class="skin-btn-secondary shrink-0 min-h-[38px] px-3 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>📷</span>
+            <span>影相</span>
+          </label>
+          <input id="timerSpotPhotoInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </div>
+
+        <div id="timerSpotPhotoPreviewWrap" class="hidden relative rounded-xl overflow-hidden border border-white/15">
+          <img id="timerSpotPhotoImg" alt="已記錄泊車位置相片" class="w-full max-h-44 object-cover" />
+          <button
+            id="timerSpotPhotoClearBtn"
+            type="button"
+            class="absolute top-2 right-2 px-2 py-1 rounded-full text-[11px] font-extrabold bg-black/70 text-white"
+          >✕ 移除相片</button>
+        </div>
+      </section>
+
+      <!-- 歷史泊車及開支紀錄（可展開） -->
+      <section id="timerHistoryPanel" class="hidden skin-panel p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-sm font-extrabold text-white">🕒 最近泊車計時紀錄</div>
+          <button id="timerClearHistoryBtn" type="button" class="text-[11px] font-bold text-rose-400 hover:underline">清除紀錄</button>
+        </div>
+        <div id="timerHistoryList" class="space-y-2 text-xs"></div>
       </section>
     </div>
 
@@ -728,20 +990,21 @@
 
   </main>
 
-  <!-- 底部固定 5 分頁導航列（首頁 / 地圖 / AI助手 / 通報 / 設定） -->
+  <!-- 底部懸浮毛玻璃 5 分頁膠囊導航列（首頁 / 計時 / 地圖 / 通報 / 設定） -->
   <nav id="bottomTabNav" class="app-bottom-nav" aria-label="主功能分頁導航">
-    <div class="max-w-lg mx-auto px-2 grid grid-cols-5 gap-1">
+    <div class="app-dock-pill max-w-md mx-auto grid grid-cols-5 gap-0.5">
       <button type="button" data-switch-tab="home" class="app-tab-btn">
         <span class="text-base leading-none">🏠</span>
         <span>首頁</span>
       </button>
+      <button type="button" data-switch-tab="timer" class="app-tab-btn">
+        <span class="text-base leading-none">⏱️</span>
+        <span>計時</span>
+        <span id="timerNavDot" class="hidden app-tab-dot"></span>
+      </button>
       <button type="button" data-switch-tab="map" class="app-tab-btn is-active" aria-current="page">
         <span class="text-base leading-none">🗺️</span>
         <span>地圖</span>
-      </button>
-      <button type="button" data-switch-tab="ai" class="app-tab-btn">
-        <span class="text-base leading-none">🎙️</span>
-        <span>AI助手</span>
       </button>
       <button type="button" data-switch-tab="alerts" class="app-tab-btn">
         <span class="text-base leading-none">⚠️</span>
