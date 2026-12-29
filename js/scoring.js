@@ -270,6 +270,16 @@ export function buildGoogleMapsUrl(lat, lon) {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=driving`;
 }
 
+export function buildThePointAppUrl(platform = detectMobilePlatform()) {
+  if (platform === 'ios') {
+    return 'https://apps.apple.com/hk/app/the-point-by-shkp/id1181866241';
+  }
+  if (platform === 'android') {
+    return 'https://play.google.com/store/apps/details?id=com.shkp.shkmalls';
+  }
+  return 'https://www.thepoint.com.hk/tc/contactless-parking.html';
+}
+
 const DISTRICT_AND_GENERIC_WORDS = [
   '香港', '九龍', '新界', '旺角', '尖沙咀', '銅鑼灣', '石硤尾', '深水埗',
   '長沙灣', '油麻地', '佐敦', '中環', '金鐘', '灣仔', '太古', '九龍塘',

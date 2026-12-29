@@ -508,9 +508,10 @@ export const CURATED_HK_ISLAND_CARPARKS = [
   },
   {
     parkId: 'hki-wtc',
-    name: '銅鑼灣世貿中心 WTC 停車場',
+    name: '銅鑼灣世貿中心 wwwtc mall 停車場',
     mtrStation: '銅鑼灣站',
-    aliases: ['世貿中心', 'World Trade Centre', 'WTC'],
+    isThePointCarpark: true,
+    aliases: ['世貿中心', 'wwwtc mall', 'wwwtc', 'World Trade Centre', 'WTC'],
     totalSpaces: 170,
     district: '灣仔區',
     displayAddress: '香港銅鑼灣告士打道280號（謝斐道／告士打道支路入口，近午炮及海旁）',

@@ -225,6 +225,11 @@ export const CURATED_CARPARK_DIFFICULTY = [
     note: '無限高平面／開揚政府場，無窄斜路壓迫感，新手大車均易泊'
   },
   {
+    keywords: ['Stage IGC', '環球匯'],
+    level: 'easy',
+    note: '2026年全新落成西九高鐵站上蓋商場車場，限高 2.4m 極寬敞，全場 543 位 100% 配備 EV 充電樁；時租入口設於匯民道 C 閘'
+  },
+  {
     keywords: ['西九龍站', '戲曲中心', '藝術公園'],
     level: 'easy',
     note: '西九新落成大型基建車場，車道極闊、指示清晰、車位寬敞'

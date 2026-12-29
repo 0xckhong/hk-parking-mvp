@@ -33,7 +33,8 @@ import {
   evaluateEffectiveHourlyFee,
   buildAmapUrl,
   buildAmapNativeUrl,
-  buildGoogleMapsUrl
+  buildGoogleMapsUrl,
+  buildThePointAppUrl
 } from './scoring.js';
 import {
   fetchMergedCarparks,
@@ -834,7 +835,7 @@ const HK_POPULAR_DISTRICTS = [
   {
     id: 'wk',
     name: '西九 / 圓方',
-    subtitle: '圓方南北 · M+ · 高鐵站',
+    subtitle: '圓方南北 · Stage IGC · M+ · 高鐵站',
     lat: 22.3042,
     lon: 114.1616,
     grad: ['#e0e7ff', '#99f6e4'],
@@ -3091,10 +3092,40 @@ function renderCarparkCards() {
                   vacancyEval.vacancyType === 'A' &&
                   typeof vacancyEval.rawVacancy === 'number' &&
                   vacancyEval.rawVacancy >= 0;
+                const isPlusCapped = String(vacancyEval.mainValue || '').endsWith('+');
                 const hasValidRatio =
                   isNumericCount &&
+                  !isPlusCapped &&
                   effectiveTotalSpaces &&
                   effectiveTotalSpaces >= vacancyEval.rawVacancy;
+
+                if (isNumericCount && isPlusCapped) {
+                  let plusGaugeHtml = '';
+                  if (activeSkin.gaugeStyle === 'segments') {
+                    const cells = Array.from(
+                      { length: 10 },
+                      () => `<span class="tacho-cell bg-emerald-400"></span>`
+                    ).join('');
+                    plusGaugeHtml = `<div class="tacho-grid mt-1.5" aria-hidden="true">${cells}</div>`;
+                  } else {
+                    plusGaugeHtml = `
+                      <div class="w-20 h-1.5 rounded-full bg-white/10 overflow-hidden mt-1.5">
+                        <div class="h-full rounded-full bg-emerald-400" style="width: 92%"></div>
+                      </div>
+                    `;
+                  }
+                  return `
+                    <div class="flex items-baseline gap-1 skin-num">
+                      <span class="text-2xl font-black tracking-tight leading-none ${styles.number}">${escapeHtml(
+                        vacancyEval.mainValue
+                      )}</span>
+                      <span class="text-xs font-semibold text-slate-400">${
+                        effectiveTotalSpaces ? `位（共${effectiveTotalSpaces}）` : '位'
+                      }</span>
+                    </div>
+                    ${plusGaugeHtml}
+                  `;
+                }
 
                 if (hasValidRatio) {
                   const pct = Math.min(
@@ -3245,6 +3276,15 @@ function renderCarparkCards() {
                       ? `骨位 ${park.motorcycleInfo.vacancyEval.rawVacancy} 個`
                       : '設電單車骨位'
                   }</span>`
+                : ''
+            }
+            ${
+              park.isThePointCarpark &&
+              (vacancyEval.vacancyType === 'THE_POINT_APP' ||
+                String(vacancyEval.mainValue || '').startsWith('99+'))
+                ? `<a href="${escapeHtml(
+                    buildThePointAppUrl()
+                  )}" target="_blank" rel="noopener noreferrer" class="skin-chip inline-flex items-center gap-1 px-2 py-0.5 border border-teal-400/50 bg-teal-500/15 text-teal-200 hover:border-teal-300 font-bold transition">📱 The Point 實時剩位 ↗</a>`
                 : ''
             }
             ${

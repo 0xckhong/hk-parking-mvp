@@ -19,6 +19,7 @@ import {
   buildAmapUrl,
   buildAmapNativeUrl,
   buildGoogleMapsUrl,
+  buildThePointAppUrl,
   evaluateEffectiveHourlyFee
 } from './scoring.js';
 import { evaluateCarparkDifficulty } from './difficultyData.js';
@@ -458,6 +459,14 @@ function buildVacancyPill(park, isTopPick) {
   if (vacancyEval?.mainValue === '有位') {
     return { text: '有位', pillTone: isTopPick ? 'top' : 'green' };
   }
+  if (vacancyEval?.vacancyType === 'THE_POINT_APP') {
+    return {
+      text: currentMapState.activeCategory === 'ev' && park.evChargerInfo?.total
+        ? `⚡${park.evChargerInfo.total}充`
+        : 'TP實時',
+      pillTone: currentMapState.activeCategory === 'ev' ? 'ev' : isTopPick ? 'top' : 'green'
+    };
+  }
   if (currentMapState.activeCategory === 'ev' && park.evChargerInfo?.total) {
     return { text: `⚡${park.evChargerInfo.total}充`, pillTone: 'ev' };
   }
@@ -634,7 +643,7 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
         ? `${activeVacEval.rawVacancy} 骨位`
         : park.sharedVacancyNote === '南北總計'
           ? `南北共 ${activeVacEval.rawVacancy} 位`
-          : park.totalSpaces
+          : park.totalSpaces && !String(activeVacEval.mainValue || '').endsWith('+')
             ? `${activeVacEval.mainValue || activeVacEval.rawVacancy}/${park.totalSpaces} 位`
             : `${activeVacEval.mainValue || activeVacEval.rawVacancy} 位`
       : activeVacEval?.mainValue || '開放';
@@ -760,6 +769,13 @@ function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
       ${
         perkSummary
           ? `<div class="hk-map-popup__meta" style="color: #7dd3fc">🏷️ ${escapeHtml(perkSummary)}</div>`
+          : ''
+      }
+      ${
+        park.isThePointCarpark && vacancyEval?.vacancyType === 'THE_POINT_APP'
+          ? `<div class="hk-map-popup__meta"><a href="${escapeHtml(
+              buildThePointAppUrl()
+            )}" target="_blank" rel="noopener noreferrer" style="color: #5eead4; font-weight: 800; text-decoration: underline;">📱 開 The Point App 查看實時剩位 ↗</a></div>`
           : ''
       }
       <div class="hk-map-popup__actions">

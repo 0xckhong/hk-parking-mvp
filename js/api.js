@@ -26,6 +26,33 @@ import { CURATED_HK_EXTRA_CARPARKS } from './hkExtraCarparksData.js';
 import { IGEOCOM_CARPARK_ROWS } from './igeocomCarparksData.js';
 import { EPD_EV_STATIONS, HK_PUBLIC_TOILETS } from './driverPoisData.js';
 
+// 新鴻基地產 / The Point 旗下接入 data.gov.hk 嘅車場：閘機對外報送上限為兩位數 99（實際空位 ≥ 99 時應顯示「99+」）
+const SHKP_PLUS_99_PARK_IDS = new Set([
+  'tdc279p1', // 新城市廣場一期
+  'tdc280p1', // 新城市廣場三期
+  'tdc304p1', // 大埔超級城
+  'tdc311p1', // 海天晉滙
+  'tdc312p1', // 新都會廣場
+  'tdc316p1', // Mikiki
+  'tdc317p1', // V Walk
+  'tdc319p1', // 新達廣場
+  'tdc320p1', // 形點 I
+  'tdc321p1', // 形點 II
+  'tdc322p1', // 將軍澳中心
+  'tdc324p1', // 新鴻基中心
+  'tdc325p1', // 上水廣場
+  'tdc327p1', // 荃灣廣場
+  'tdc328p1', // 北角匯二至三期
+  'tdc332p1', // apm
+  'tdc336p1', // The ANGLE
+  'tdc343p1', // 東港城
+  'tdc367p1', // GO PARK 2
+  'tdc368p1', // MOKO 新世紀廣場
+  'tdc415p1', // 創紀之城1期
+  'tdc416p1', // 創紀之城 2 & 3期
+  'tdc417p1'  // 創紀之城6期
+]);
+
 let cachedToiletItems = null;
 
 export function getAllPublicToiletItems() {
@@ -566,6 +593,16 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     const mcRecord = mcVacancyMap.get(parkId) ?? null;
     const openingStatus = info.opening_status || null;
     const vacancyEval = evaluatePrivateCarVacancy(openingStatus, pcRecord);
+    const isKnownShkpPlus99 = SHKP_PLUS_99_PARK_IDS.has(parkId);
+    if (
+      isKnownShkpPlus99 &&
+      vacancyEval.vacancyType === 'A' &&
+      vacancyEval.rawVacancy === 99
+    ) {
+      vacancyEval.mainValue = '99+';
+      vacancyEval.isPlusCapped = true;
+      vacancyEval.label = '車位充裕 (99+)';
+    }
 
     let motorcycleInfo = null;
     if (info?.motorCycle || mcRecord) {
@@ -636,9 +673,27 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       privilegeText,
       extraDetails,
       motorcycleInfo,
+      isThePointCarpark: isKnownShkpPlus99,
       isCuratedSupplement: false,
       vacancyEval
     });
+  }
+
+  // 合併政府 API 內同一棟新地商廈「The ANGLE」嘅重複紀錄（EKEO 舊源 park_Id '102' 與運輸署實時源 'tdc336p1'）
+  const liveTheAngle = merged.find((p) => p.parkId === 'tdc336p1');
+  const dupEkeoAngleIdx = merged.findIndex((p) => p.parkId === '102');
+  if (liveTheAngle && dupEkeoAngleIdx !== -1) {
+    const dupAngle = merged[dupEkeoAngleIdx];
+    if (!liveTheAngle.totalSpaces && dupAngle.totalSpaces) {
+      liveTheAngle.totalSpaces = dupAngle.totalSpaces;
+      if (liveTheAngle.extraDetails) {
+        liveTheAngle.extraDetails.totalSpaces = dupAngle.totalSpaces;
+      }
+    }
+    if (!liveTheAngle.rawHourlyCharges && dupAngle.rawHourlyCharges) {
+      liveTheAngle.rawHourlyCharges = dupAngle.rawHourlyCharges;
+    }
+    merged.splice(dupEkeoAngleIdx, 1);
   }
 
   // 將全港港鐵站泊車轉乘／車站上蓋車場庫 + 港島區精細獨立車場庫 + 九龍新界熱門商場庫 + 五星及熱門酒店庫 + 18區自我審查補盲庫與政府車場進行智能配對及補漏
@@ -827,6 +882,14 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         if (mall.isHospitalCarpark) {
           matchedGovPark.isHospitalCarpark = true;
         }
+        if (mall.isThePointCarpark) {
+          matchedGovPark.isThePointCarpark = true;
+        }
+        if (matchedGovParks.length === 1 && mall.evChargerOverride) {
+          matchedGovPark.evChargerInfo = { ...mall.evChargerOverride };
+          matchedGovPark.hasEvCharging = true;
+          matchedGovPark.hasLockedEvOverride = true;
+        }
         if (!matchedGovPark.hourlyRateText && mall.hourlyRateText) {
           matchedGovPark.hourlyRateText = mall.hourlyRateText;
         }
@@ -853,6 +916,17 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
             matchedGovPark.extraDetails.totalSpaces = mall.totalSpaces;
           }
         }
+        // 若新接入政府 API 之新地 The Point 商場（如日後 Stage IGC 啟用 tdc4xx）報 99 上限，自動升級為 99+
+        if (
+          matchedGovPark.isThePointCarpark &&
+          matchedGovPark.vacancyEval?.vacancyType === 'A' &&
+          matchedGovPark.vacancyEval.rawVacancy === 99 &&
+          (matchedGovPark.totalSpaces || 0) > 105
+        ) {
+          matchedGovPark.vacancyEval.mainValue = '99+';
+          matchedGovPark.vacancyEval.isPlusCapped = true;
+          matchedGovPark.vacancyEval.label = '車位充裕 (99+)';
+        }
       }
     } else {
       // 政府 API 未收錄此港鐵站車場、商場、酒店或醫院／地標車場，補入名單
@@ -862,6 +936,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
       const isHotel = Boolean(mall.isHotelCarpark);
       const isValet = Boolean(mall.isValetOnly);
       const isHospital = Boolean(mall.isHospitalCarpark);
+      const isThePoint = Boolean(mall.isThePointCarpark);
       merged.push({
         parkId: mall.parkId,
         predictionParkId: mall.predictionParkId || null,
@@ -872,6 +947,10 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         isHotelCarpark: isHotel,
         isValetOnly: isValet,
         isHospitalCarpark: isHospital,
+        isThePointCarpark: isThePoint,
+        hasEvCharging: Boolean(mall.evChargerOverride),
+        hasLockedEvOverride: Boolean(mall.evChargerOverride),
+        evChargerInfo: mall.evChargerOverride ? { ...mall.evChargerOverride } : null,
         displayAddress: mall.displayAddress,
         district: mall.district,
         latitude: mall.latitude,
@@ -907,12 +986,14 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
                 ? '醫院訪客車場（無政府API）'
                 : isPnR
                   ? '港鐵泊車轉乘（MTR App實時）'
-                  : isMtr
-                    ? '港鐵站車場（無政府API）'
-                    : '商場／地標車場（無即時API）',
+                  : isThePoint
+                    ? 'The Point App 實時剩位'
+                    : isMtr
+                      ? '港鐵站車場（無政府API）'
+                      : '商場／地標車場（無即時API）',
           score: isValet ? 3 : isPnR ? 10 : 5,
-          tone: isValet ? 'teal' : isPnR ? 'teal' : 'gray',
-          mainValue: isValet ? '代客' : '開放',
+          tone: isValet ? 'teal' : isPnR || isThePoint ? 'teal' : 'gray',
+          mainValue: isValet ? '代客' : isThePoint ? 'App實時' : '開放',
           unitText: isValet
             ? '禮賓部'
             : isHotel
@@ -921,9 +1002,11 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
                 ? '醫院場'
                 : isPnR
                   ? '泊車轉乘'
-                  : isMtr
-                    ? '港鐵站場'
-                    : '時租場',
+                  : isThePoint
+                    ? 'The Point'
+                    : isMtr
+                      ? '港鐵站場'
+                      : '時租場',
           vacancySortKey: isValet ? -3 : -4,
           rawVacancy: -1,
           vacancyType: isValet
@@ -934,7 +1017,9 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
                 ? 'HOSPITAL'
                 : isPnR
                   ? 'MTR_PNR'
-                  : 'MALL'
+                  : isThePoint
+                    ? 'THE_POINT_APP'
+                    : 'MALL'
         }
       });
     }
@@ -1142,15 +1227,19 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
     }
 
     if (bestPark) {
-      const prev = bestPark.evChargerInfo || { std: 0, med: 0, fast: 0, total: 0 };
-      bestPark.evChargerInfo = {
-        std: prev.std + (stdCnt || 0),
-        med: prev.med + (medCnt || 0),
-        fast: prev.fast + (fastCnt || 0),
-        total: prev.total + totalEv
-      };
-      bestPark.hasEvCharging = true;
-      if (bestPark.extraDetails) {
+      if (bestPark.hasLockedEvOverride) {
+        bestPark.hasEvCharging = true;
+      } else {
+        const prev = bestPark.evChargerInfo || { std: 0, med: 0, fast: 0, total: 0 };
+        bestPark.evChargerInfo = {
+          std: prev.std + (stdCnt || 0),
+          med: prev.med + (medCnt || 0),
+          fast: prev.fast + (fastCnt || 0),
+          total: prev.total + totalEv
+        };
+        bestPark.hasEvCharging = true;
+      }
+      if (bestPark.extraDetails && bestPark.evChargerInfo) {
         bestPark.extraDetails.evSpaces = Math.max(
           bestPark.extraDetails.evSpaces || 0,
           bestPark.evChargerInfo.total
