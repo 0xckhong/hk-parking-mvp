@@ -1044,7 +1044,7 @@ export const KNOWN_PUBLIC_CARPARK_CAPACITIES = [
   {
     match: '筲箕灣停車場',
     totalSpaces: 393,
-    hourlyRateText: '07:00-23:00 $16/hr｜23:00-07:00 $14/hr'
+    hourlyRateText: '07:00-23:00 $16/hr｜23:00-07:00 $14/hr｜日泊 $110 (07:00-19:00)'
   },
   {
     match: '香港仔停車場',

@@ -797,6 +797,24 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         ) {
           matchedGovPark.displayAddress = mall.displayAddress;
         }
+        // 當已驗證實際車輛入口座標或高德精準 POI ID 時，一對一修正政府建築中心點偏移，避免高德導航錯入鄰街／另一車場
+        if (matchedGovParks.length === 1) {
+          if (
+            mall.overrideCoords &&
+            Number.isFinite(mall.latitude) &&
+            Number.isFinite(mall.longitude)
+          ) {
+            matchedGovPark.latitude = mall.latitude;
+            matchedGovPark.longitude = mall.longitude;
+          }
+          if (mall.amapPoiId) {
+            matchedGovPark.amapPoiId = mall.amapPoiId;
+            if (Number.isFinite(mall.amapGcjLat) && Number.isFinite(mall.amapGcjLon)) {
+              matchedGovPark.amapGcjLat = mall.amapGcjLat;
+              matchedGovPark.amapGcjLon = mall.amapGcjLon;
+            }
+          }
+        }
         if (mall.isMtrParkAndRide) {
           matchedGovPark.isMtrParkAndRide = true;
         }
@@ -827,6 +845,7 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         }
         if (!matchedGovPark.heightLimit && mall.heightLimit) {
           matchedGovPark.heightLimit = mall.heightLimit;
+          matchedGovPark.isOpenAirHeight = false;
         }
         if (!matchedGovPark.totalSpaces && mall.totalSpaces) {
           matchedGovPark.totalSpaces = mall.totalSpaces;
@@ -857,6 +876,9 @@ export async function fetchMergedCarparks({ forceRefreshInfo = false } = {}) {
         district: mall.district,
         latitude: mall.latitude,
         longitude: mall.longitude,
+        amapPoiId: mall.amapPoiId || null,
+        amapGcjLat: Number.isFinite(mall.amapGcjLat) ? mall.amapGcjLat : null,
+        amapGcjLon: Number.isFinite(mall.amapGcjLon) ? mall.amapGcjLon : null,
         openingStatus: 'OPEN',
         openingHoursText: mall.openingHoursText || null,
         heightLimit: mall.heightLimit || null,

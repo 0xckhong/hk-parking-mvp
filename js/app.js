@@ -920,7 +920,7 @@ function renderMapBottomDeck(ranked = []) {
         ? p.privilegeText.replace(/\s+/g, ' ').slice(0, 22)
         : '';
       const amapUrl = buildAmapUrl(p.latitude, p.longitude, p.name);
-      const amapNative = buildAmapNativeUrl(p.latitude, p.longitude, p.name);
+      const amapNative = buildAmapNativeUrl(p.latitude, p.longitude, p.name, undefined, p);
       const amapHref = amapNative || amapUrl;
       const amapAttrs = amapNative ? `data-amap-web="${escapeHtml(amapUrl)}"` : 'target="_blank" rel="noopener noreferrer"';
       const mediaInner = p.photoUrl
@@ -2799,7 +2799,13 @@ function renderCarparkCards() {
             park.isTopPick;
 
       const amapUrl = buildAmapUrl(park.latitude, park.longitude, park.name);
-      const amapNativeUrl = buildAmapNativeUrl(park.latitude, park.longitude, park.name);
+      const amapNativeUrl = buildAmapNativeUrl(
+        park.latitude,
+        park.longitude,
+        park.name,
+        undefined,
+        park
+      );
       const amapHref = amapNativeUrl || amapUrl;
       const amapTargetAttrs = amapNativeUrl
         ? `data-amap-web="${escapeHtml(amapUrl)}"`

@@ -607,7 +607,13 @@ function clusterVisibleItems(items, map, zoom) {
 function buildPopupHtml(park, isTopPick, customDifficultyMap = {}) {
   const { vacancyEval } = park;
   const amapUrl = buildAmapUrl(park.latitude, park.longitude, park.name);
-  const amapNativeUrl = buildAmapNativeUrl(park.latitude, park.longitude, park.name);
+  const amapNativeUrl = buildAmapNativeUrl(
+    park.latitude,
+    park.longitude,
+    park.name,
+    undefined,
+    park
+  );
   const amapHref = amapNativeUrl || amapUrl;
   const amapTargetAttrs = amapNativeUrl
     ? `data-amap-web="${escapeHtml(amapUrl)}"`

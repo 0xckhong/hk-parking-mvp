@@ -235,13 +235,33 @@ export function detectMobilePlatform() {
   return 'web';
 }
 
-export function buildAmapNativeUrl(lat, lon, name, platform = detectMobilePlatform()) {
+export function buildAmapNativeUrl(
+  lat,
+  lon,
+  name,
+  platform = detectMobilePlatform(),
+  amapMeta = null
+) {
   const safeName = encodeURIComponent(name || '目的地停車場');
+  const hasVerifiedPoi =
+    amapMeta &&
+    typeof amapMeta.amapPoiId === 'string' &&
+    amapMeta.amapPoiId.trim() &&
+    Number.isFinite(Number(amapMeta.amapGcjLat)) &&
+    Number.isFinite(Number(amapMeta.amapGcjLon));
+
+  const targetLat = hasVerifiedPoi ? Number(amapMeta.amapGcjLat) : lat;
+  const targetLon = hasVerifiedPoi ? Number(amapMeta.amapGcjLon) : lon;
+  const devFlag = hasVerifiedPoi ? 0 : 1;
+  const didParam = hasVerifiedPoi
+    ? `&did=${encodeURIComponent(amapMeta.amapPoiId.trim())}`
+    : '';
+
   if (platform === 'ios') {
-    return `iosamap://path?sourceApplication=hk-parking-mvp&dlat=${lat}&dlon=${lon}&dname=${safeName}&dev=1&t=0`;
+    return `iosamap://path?sourceApplication=hk-parking-mvp${didParam}&dlat=${targetLat}&dlon=${targetLon}&dname=${safeName}&dev=${devFlag}&t=0`;
   }
   if (platform === 'android') {
-    return `androidamap://route/plan?sourceApplication=hk-parking-mvp&dlat=${lat}&dlon=${lon}&dname=${safeName}&dev=1&t=0`;
+    return `androidamap://route/plan?sourceApplication=hk-parking-mvp${didParam}&dlat=${targetLat}&dlon=${targetLon}&dname=${safeName}&dev=${devFlag}&t=0`;
   }
   return null;
 }

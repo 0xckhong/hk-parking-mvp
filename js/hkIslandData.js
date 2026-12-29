@@ -701,6 +701,33 @@ export const CURATED_HK_ISLAND_CARPARKS = [
     privilegeText: '太古城中心消費滿 $200 免 2 小時；滿 $300 免 3 小時（週末及假期泊星輝臺滿 $300 加碼免高達 5 小時！）'
   },
   {
+    parkId: 'hki-shau-kei-wan-carpark',
+    name: '筲箕灣停車場（望隆街入口・政府多層車場）',
+    mtrStation: '筲箕灣站',
+    aliases: [
+      '筲箕灣停車場',
+      '峻峰花園停車場',
+      '望隆街16號',
+      '望隆街16號停車場',
+      '寶文街1號',
+      'Shau Kei Wan Car Park'
+    ],
+    excludeGovKeywords: ['愛東', '耀東', '興東', '東濤苑', '愛義街'],
+    totalSpaces: 393,
+    district: '東區',
+    displayAddress: '香港筲箕灣望隆街16號／寶文街1號（車輛出入口面向望隆街・峻峰花園基座政府多層車場）',
+    latitude: 22.278801,
+    longitude: 114.229419,
+    overrideCoords: true,
+    amapPoiId: 'B073C0ROBV',
+    amapGcjLat: 22.275971,
+    amapGcjLon: 114.234247,
+    heightLimit: 2.0,
+    openingHoursText: '24小時開放',
+    hourlyRateText: '07:00-23:00 $16/hr｜23:00-07:00 $14/hr｜日泊 $110 (07:00-19:00)',
+    privilegeText: '政府多層平價車場（敏記管理）；車輛出入口設於望隆街，行 1 分鐘即達東大街食街，場內設 118 個 EV 充電位'
+  },
+  {
     parkId: 'hki-new-jade',
     name: '新翠商場停車場（柴灣站上蓋）',
     mtrStation: '柴灣站',
